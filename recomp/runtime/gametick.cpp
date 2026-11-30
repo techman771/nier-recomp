@@ -61,6 +61,9 @@ namespace
     void WatchForStalls()
     {
         uint64_t last = gTick.load(), dumpedAt = ~0ull;
+        // NIER_STALL_MS=<ms>: another limit than 100 ms (50 catches a run of 75 ms frames).
+        char value[16];
+        const ULONGLONG limit = GetEnvironmentVariableA("NIER_STALL_MS", value, sizeof(value)) > 0 && atoi(value) >= 20 ? ULONGLONG(atoi(value)) : 100;
         ULONGLONG since = GetTickCount64();
         for (int dumps = 0;;)
         {
@@ -74,7 +77,7 @@ namespace
                 since = now;
                 continue;
             }
-            if (now - since < 100 || dumpedAt == tick || dumps >= 25) continue;
+            if (now - since < limit || dumpedAt == tick || dumps >= 25) continue;
             dumpedAt = tick;
             dumps++;
             Log("[stall] the main loop has not turned for %llu ms (tick %llu, frame %llu)\n", now - since, tick, GpuFrameCount());

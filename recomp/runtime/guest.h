@@ -60,6 +60,7 @@ void PresenterDumpStats();
 
 uint32_t LoadGame(const std::string& gameDir);     // returns the entry point
 void UpdateTimeBundle();
+void CoverRequest();             // F8: function coverage for the next two seconds (cover.cpp; a coverage build only)
 void CoverTick(uint64_t frame);   // NIER_COVER=<first>,<last>: function coverage (cover.cpp)
 uint32_t XexHeaderGuest();
 

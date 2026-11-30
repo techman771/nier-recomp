@@ -156,6 +156,9 @@ namespace
             }
     }
 
+    void SnapshotPads();   // (below, with the pad's layout)
+    void SendRumble();
+
     void SdlThread()
     {
         SDL_SetMainReady();
@@ -172,11 +175,14 @@ namespace
         for (;;)
         {
             SDL_Event event;
-            while (SDL_WaitEventTimeout(&event, 2))   // also refreshes every controller's state
+            while (SDL_WaitEventTimeout(&event, 1))   // also refreshes every controller's state
             {
                 if (event.type == SDL_EVENT_GAMEPAD_ADDED) AddPad(event.gdevice.which);
                 else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) RemovePad(event.gdevice.which);
+                SnapshotPads();
             }
+            SnapshotPads();
+            SendRumble();
             RenewRumble();
         }
     }
@@ -191,8 +197,64 @@ namespace
 
     int16_t Flip(int16_t value) { return value == INT16_MIN ? INT16_MAX : int16_t(-value); }   // SDL's Y axes point down
 
-    // Reads slot `user` in the Xbox 360 layout. False when no controller is in that slot.
+    // The game's thread never asks SDL anything itself. SDL's joystick lock is held by SDL's own
+    // threads while they talk to a controller, and with a Steam Controller that was 78 ms at a time
+    // for a second or so, every quarter of a minute: the main loop sat in XamInputGetState for as
+    // long, eight to eleven turns in a row at 12 fps (the user, 2026-11-29: "massive fps drops";
+    // every stack dump of such a turn showed it there). So the SDL thread reads every controller
+    // after each batch of events, at least every millisecond, into gSnapshot, and the game reads
+    // that; the rumble the game asks for is sent from the SDL thread as well.
+    struct Snapshot { PadState pad; InputStyle style = InputStyle::Xbox; bool present = false; };
+    Snapshot gSnapshot[USERS];
+    std::mutex gSnapshotMutex;   // held only to copy a snapshot
+    std::atomic<uint32_t> gRumbleWanted{ 0 }, gRumbleAsked{ 0 };   // low | high << 16; and how often it was asked for
+
+    bool ReadPadFromSdl(uint32_t user, PadState& out, InputStyle& style);
+
+    void SnapshotPads()
+    {
+        for (uint32_t user = 0; user < USERS; user++)
+        {
+            Snapshot now;
+            now.present = ReadPadFromSdl(user, now.pad, now.style);
+            std::lock_guard lock(gSnapshotMutex);
+            gSnapshot[user] = now;
+        }
+    }
+
+    // Reads slot `user` in the Xbox 360 layout, as the SDL thread last saw it. False when no
+    // controller is in that slot.
     bool ReadPad(uint32_t user, PadState& out, InputStyle& style)
+    {
+        if (!gSdlReady) return false;
+        std::lock_guard lock(gSnapshotMutex);
+        if (!gSnapshot[user].present) return false;
+        out = gSnapshot[user].pad;
+        style = gSnapshot[user].style;
+        return true;
+    }
+
+    // The rumble the game last asked for (XamInputSetState), sent to every controller. SDL thread.
+    void SendRumble()
+    {
+        static uint32_t sent = 0;
+        const uint32_t asked = gRumbleAsked.load();
+        if (asked == sent) return;
+        sent = asked;
+        const uint32_t wanted = gRumbleWanted.load();
+        std::lock_guard lock(gSlotMutex);
+        for (Slot& slot : gSlots)   // player one's rumble goes to every controller
+        {
+            if (!slot.pad) continue;
+            slot.rumbleLow = uint16_t(wanted);          // left motor: low frequency
+            slot.rumbleHigh = uint16_t(wanted >> 16);   // right motor: high frequency
+            SDL_RumbleGamepad(slot.pad, slot.rumbleLow, slot.rumbleHigh, 1500);
+            slot.rumbleSent = SDL_GetTicks();
+        }
+    }
+
+    // Reads slot `user` from SDL. The SDL thread only.
+    bool ReadPadFromSdl(uint32_t user, PadState& out, InputStyle& style)
     {
         if (!gSdlReady) return false;
         std::lock_guard lock(gSlotMutex);
@@ -586,14 +648,8 @@ GUEST_IMPORT(XamInputSetState)
     EnsureSdl();
     uint32_t user = ctx.r3.u32, vibration = ctx.r5.u32;
     if (user != 0) { ctx.r3.u64 = X_ERROR_DEVICE_NOT_CONNECTED; return; }
-    std::lock_guard lock(gSlotMutex);
-    for (Slot& slot : gSlots)   // player one's rumble goes to every controller
-    {
-        if (!slot.pad) continue;
-        slot.rumbleLow = R16(vibration);        // left motor: low frequency
-        slot.rumbleHigh = R16(vibration + 2);   // right motor: high frequency
-        SDL_RumbleGamepad(slot.pad, slot.rumbleLow, slot.rumbleHigh, 1500);
-        slot.rumbleSent = SDL_GetTicks();
-    }
+    // Left for the SDL thread to send (SendRumble): the game's thread does not wait for a controller.
+    gRumbleWanted = uint32_t(R16(vibration)) | uint32_t(R16(vibration + 2)) << 16;
+    gRumbleAsked++;
     ctx.r3.u64 = 0;
 }

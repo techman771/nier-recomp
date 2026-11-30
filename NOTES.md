@@ -2942,6 +2942,108 @@ present-to-present lines show it: from a quarter of an hour in, one long frame i
   (`[gpu] vertex range records: ...`).
 - Not tested: a long session with the fix. At 240 fps the walk came every 7.5 seconds.
 
+### Emil at high frame rates, 2026-11-29: the trail test in the other partner classes, and his flight's fixed step: fixed
+
+The user: "emil was having the same behavior as Kaine due to high frame rate", "emil would also fly
+very fast".
+
+- Three partner classes share the update sub_82213DC0 (so the "am I stuck" hook already covered
+  Emil), but each has its own follow routine in vtable slot +924: Kaine's sub_821F02C0 (vtable
+  0x8201D088), sub_8224D3F0 (0x82021700) and sub_822536A0 (0x82021B68). All three hold the same
+  instructions (`lwz r11,16(r10)` / `clrlwi r9,r11,29`: a trail point when the frame counter is a
+  multiple of 8), and only Kaine's was hooked. Found by listing every mask test of the frame
+  counter (base 0x85F08458, +16) in the recompiled code and matching the functions against
+  tables in the image that resemble Kaine's.
+- PartnerTrailCadence is now hooked at 0x8224D69C and 0x82253810 as well. Emil in the user's
+  save (slot 2, the stone field) is the object at 0x848C50E0 with vtable 0x82021700.
+- Measured with `NIER_LOG_PARTNERS=1` (new: trail points a second for each partner), slot 2 at
+  60 fps: Kaine and Emil both 3.79 a second with the hooks, where the game's own test would give
+  7.5 (and 30 at 240 fps). Not seen on screen by me: whether this ends Emil's warping and his
+  flying fast is for the user to check. If he still flies fast, the cause is a per-frame speed
+  somewhere else.
+- The user's check, 2026-11-29 (240 fps, then 30, with the log now also giving each partner's
+  speed over the ground from the position at +144): the trail hooks did not slow him. Emil
+  (0x848C50E0) 5.7 to 7.7 a second on average and 20 to 40 in his fastest frames at 240 fps,
+  1.5 to 3.7 and 3.2 to 8.5 at 30; Kaine 0.9 to 2.7 and about 7 at both.
+- Cause of the speed: sub_822489E8, called by eight of his state routines (sub_82248BA8,
+  82249270, 8224ADD8, 8224B148, 8224B778, 8224C4F8, 8224CBF8, 8224E050) with a speed (40 when
+  following), returns the step for one frame: direction x speed x 1/216 (0x820216F0) plus a
+  weave across his heading, 0.03 cos(2.4 t) + 0.02 sin(8 t); the callers add it to +336, the
+  distance he moves this frame. No frame length anywhere: 40/216 a frame is 5.6 a second at
+  30 fps and 44 at 240, which is what was measured. Found with NIER_WATCH_WRITE on his position
+  and then on +336 (slot 2), which named the routines that write them.
+- Fix: hook FlightStepShare at 0x82248A94 (the weave's size, f10) and 0x82248AFC (the speed,
+  f31): both times the frame's share of a 30 fps frame. The user's next session at 240 fps: Emil
+  1.3 to 2.9 a second on average and 4.3 to 6.3 in his fastest frames, as at 30 fps and as Kaine;
+  the user: "looks fixed".
+- The two other mask tests of the frame counter are not hooked and not understood: sub_821CB0E8
+  (an object's own count at +416 against the counter, low three bits) and sub_822319A8 (multiple
+  of 8, then something at 0x84886050).
+
+### The wind round a charging boar, and its hits on enemies, missing above 60 fps, 2026-11-29: fixed
+
+The user: "when using the bull the wind effect on high fps is gone". Recordings (F9) at 30 fps
+(seq_f27902: a white cone of streaks round the boar while it charges, and dust at its feet) and
+at 280 and 120 fps (seq_f21704, seq_f31695, seq_f33386: neither).
+
+- Cause: the player's update keeps "the distance moved this frame" at +6180. sub_821B6408 stores
+  horizontal speed (the vector at +336) x the time scale (0x85F08458+136) x the frame's length
+  in 60ths of a second (the float at 0x85F08458: measured 2.001 at 30 fps and 1.000 at 60), and
+  sub_821B66F8 compares it with thresholds that only make sense at 30 fps: over 0.25 it runs
+  sub_821B6538 (and with it a group of player, partner and camera routines), and over 0.275 while
+  riding (state 7) it calls sub_821AF678 with effect 590, the wind. sub_821B8300 uses the 0.25
+  test too. At 120 fps the distance is a quarter of what it is at 30 and a charging boar passed
+  the tests in one frame out of two hundred.
+- First fix, wrong: the hook MoveDistanceAt30 at 0x821B6470 (the `fmuls f11,f0,f13` in
+  sub_821B6408) gave the multiply 2.0 for the frame's length. The user at 240 fps: "wind cone is
+  not fix and collision is not working on the enemies" (so the 0.25 test does gate the boar's
+  hits, and they were broken above 60 fps as well).
+- Why: the vector at +336 is not a speed but the distance moved in the frame. Measured in the
+  user's next ride (the hook compared it with the change in position at +144): equal on 30 frames
+  out of 30 at 240 fps. So the figure goes by the square of the frame's length. Riding, a 30 fps
+  frame covers 0.72 and 1.33 in a charge (figures 1.4 and 2.7); at 240 fps the game's own
+  figures were 0.02 and 0.04, at 120 fps 0.09 and 0.17, against thresholds of 0.25 and 0.275.
+- The fix: the hook (registers f12, f13, r3) makes the distance what a 30 fps frame would have
+  covered (x 2 / frame length) and the frame length 2.0. NIER_FRAME_COUNTS=1 turns it off;
+  NIER_LOG_MOVE=1 logs the distances and figures. Confirmed by the user in that ride, at 240 and
+  120 fps: "wind cone is fixed along with collision". (That build still decided between the two
+  cases by measuring; the measuring was taken out afterwards and only the correction kept.)
+- How it was found: the recorded input would not replay (the menus lost step: once the cursor
+  started on another save slot because `cp` had not kept the save files' dates, once the title
+  came up 1,100 frames later), so the user rode again with a coverage build and pressed F8 (new:
+  function coverage for two seconds, cover.cpp CoverRequest) twice at 120 fps and once at 30.
+  Functions that ran every frame at 30 and once or never at 120 led to sub_821B6538 and its
+  caller's test; the effect objects seen only at 30 (vtable 0x8200EE78, made by sub_82156D00)
+  are the wind's.
+- Function coverage works with the game's code in a DLL: `tools\build_cover.ps1` builds
+  nier_game_cover.dll (tools\cover_dll.cpp), run with `NIER_GAME_DLL=nier_game_cover.dll`.
+
+### Bursts of 78 ms frames at 240 fps, 2026-11-29: the main loop waited for the controller (awaiting the user's check)
+
+The user, after the check of Emil's speed at 240 fps: "had some massive fps drops". The log: two
+bursts 3,600 frames (15 seconds) apart, each about ten frames of 75 to 90 ms, steady 240 fps
+otherwise; nothing logged in them and the render thread never over 10 ms.
+
+- Found with the stall logger at a lower limit (`NIER_STALL_MS=45`, new: gametick.cpp; the limit
+  was fixed at 100 ms and these frames are under it). 25 stack dumps in two bursts (frames
+  16748-16758 and 22523-22530, 78 ms a turn): the main loop was in sub_8258CBC0, the caller of
+  XamInputGetState, in every one, with XamInputGetState its last import.
+- Cause: XamInputGetState read the controllers itself (ReadPad: gSlotMutex, SDL_LockJoysticks,
+  SDL_GetGamepadButton / Axis), and SDL holds its joystick lock while its own threads talk to a
+  device. With the user's Steam Controller that was 78 ms at a time, again and again for about a
+  second, every quarter of a minute. Nothing to do with the day's game fixes.
+- Fix (input.cpp): the SDL thread copies every controller's state into gSnapshot after each batch
+  of events and at least every millisecond (SnapshotPads), and the game reads the copy under a
+  mutex held only for the copy. XamInputSetState no longer calls SDL_RumbleGamepad either: it
+  leaves the levels for the SDL thread (SendRumble). The game's thread calls nothing of SDL's now.
+  Cost: a controller's state reaches the game up to a millisecond later.
+- Not tested with a controller by me (test runs ignore them): the build boots. Whether the bursts
+  are gone is for the user to see; what SDL is doing with the Steam Controller in those moments
+  was not looked into, and a controller's input may still freeze for those 78 ms.
+- Also from these logs: the vertex range table (see above) stays bounded but reaches 63,000
+  records while moving around, and its walk every 1800 frames then takes 5.6 ms, more than a
+  frame at 240 fps. Not done: spreading the walk over several frames.
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and

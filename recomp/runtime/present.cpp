@@ -103,6 +103,7 @@ namespace
             return 0;
         case WM_KEYDOWN:
             if (w == VK_LEFT || w == VK_RIGHT || w == VK_UP || w == VK_DOWN) OskKey(int(w));
+            if (w == VK_F8 && !(l & (1 << 30))) CoverRequest();   // function coverage for two seconds (a coverage build of the game's code)
             if (w == VK_F12) GpuRequestCapture();   // capture the next frame for debugging
             if (w == VK_F9 && !(l & (1 << 30))) GpuRequestRecording();   // record 10 seconds (not on key repeat)
             if (w == VK_F11) { SetFullscreen(!gFullscreen); Settings().borderless = gFullscreen; SettingsSave(); }

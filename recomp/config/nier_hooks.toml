@@ -126,6 +126,37 @@ name = "PartnerTrailCadence"
 address = 0x821F06FC
 registers = ["r11", "r31"]
 
+# The same test, instruction for instruction, in the follow routines of the two other partner
+# classes (sub_8224D3F0 and sub_822536A0: vtables 0x82021700 and 0x82021B68, slot +924, where
+# Kaine's has sub_821F02C0; all three share the update sub_82213DC0). Emil at high frame rates,
+# reported by the user 2026-11-29: warped to the player like Kaine did, and flew very fast.
+[[midasm_hook]]
+name = "PartnerTrailCadence"
+address = 0x8224D69C
+registers = ["r11", "r31"]
+
+[[midasm_hook]]
+name = "PartnerTrailCadence"
+address = 0x82253810
+registers = ["r11", "r31"]
+
+# High frame rates: Emil's flight. sub_822489E8 (called by eight of his state routines with a
+# speed, 40 when following) returns the step for this frame: direction x speed x 1/216, plus a
+# weave from side to side (0.03 cos + 0.02 sin of the clock), and the callers add it to the
+# distance he moves this frame (+336). Nothing in it goes by the frame's length, so at 240 fps he
+# covered eight times the ground: 44 a second where the console's 30 fps gives 5.6. The two hooks
+# scale the weave (f10, about to be stored) and the speed (f31, about to be multiplied by 1/216)
+# by the frame's share of a 30 fps frame (runtime: highfps.cpp).
+[[midasm_hook]]
+name = "FlightStepShare"
+address = 0x82248A94
+registers = ["f10"]
+
+[[midasm_hook]]
+name = "FlightStepShare"
+address = 0x82248AFC
+registers = ["f31"]
+
 # High frame rates: Kaine's "am I stuck" test (sub_82213DC0) samples her position every 4 frames
 # (lwz r11,16(r27) / clrlwi r11,r11,30) into a ring and warps her to the player when the ring's
 # ends are too close. At 240 fps the ring spanned under a second and she was warped constantly.
@@ -134,6 +165,18 @@ registers = ["r11", "r31"]
 name = "PartnerStuckCadence"
 address = 0x82214118
 registers = ["r11", "r31"]
+
+# High frame rates: the player's update keeps a figure at +6180 (sub_821B6408: the distance moved
+# this frame x the time scale x the frame's length in 60ths of a second) and compares it with
+# fixed thresholds made for 30 fps: above 0.25 it (sub_821B66F8) runs the checks made while moving
+# fast (sub_821B6538: a charging boar hitting enemies), and above 0.275 while riding it asks for
+# effect 590, the cone of wind round the boar. Both factors shrink with the frame, so above
+# 60 fps the figure never got there. The hook, before the multiply (fmuls f11,f0,f13), makes both
+# what they would be at 30 fps (runtime: highfps.cpp).
+[[midasm_hook]]
+name = "MoveDistanceAt30"
+address = 0x821B6470
+registers = ["f12", "f13", "r3"]
 
 # High frame rates: the fishing camera (sub_821A5830) adds the right stick to the camera's angles
 # as degrees a frame, with no time step, so at 240 fps it turned eight times as fast as on the
