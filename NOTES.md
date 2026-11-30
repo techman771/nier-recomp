@@ -3272,6 +3272,34 @@ for the details (update.cpp, gamefont.cpp, tools/gamefiles.cpp "update").
   - tools: %TEMP%\claude\cpk_get.py (lists / copies files of a .cpk), tx2d.py and tx2d_one.py
     (a package's textures as pictures). Scratch only; what they write is the game's art.
 
+### Release 0.7.1 published, 2026-11-30
+
+https://github.com/techman771/nier-recomp/releases/tag/v0.7.1, tag v0.7.1 on commit 423c230: the
+installer (13 MB, sha256 75f7e81a...) and the zip (45 MB, a8f0de9b...), built by
+`make_release.ps1 -Version 0.7.1`. The first release with the updater: from here on a release is
+what installed copies are offered, so a release that does not start or does not update leaves
+players to mend it by hand.
+
+- Checked before it went up: built from committed source only; no game files, no NVIDIA files and
+  no private code in it; the zip unpacked in a scratch folder, the game added and
+  `nier_gamefiles.exe build` run (42 s; the same nier_game.dll, sha256 23959362...), and that
+  copy started with no saves: version 0.7.1, the game's font and loading animation read, 1,533
+  pipelines, "the save page stays 1", and the real check against GitHub answered. GitHub's own
+  SHA-256 of both files is the one make_release.ps1 printed. The user said "publish 0.7.1 now"
+  while the package was being checked; it was published straight away, not as a draft first.
+- Not tested before release: the update screen on Windows since Yonah's walk took the emblem's
+  place there (the shader screen and the Deck's update screen were seen), and an update from the
+  real GitHub release, which can only happen once there is a 0.7.2.
+- The user's own copies: the PC install is still the 0.7.0 release (no updater: Setup for 0.7.1
+  into the same folder, leaving the game box empty). The Deck held a 0.7.1 -TEST package without
+  the save page fix, which a real 0.7.1 is not offered to; the same day the released zip was
+  copied over and put in place by the Deck's own `deck-install.sh --update --yes`, from a feed
+  file naming the copy (all 515 files then equal to the release's, the build stamp the same so
+  nothing was compiled, saves and settings as they were). Without the feed file the same script
+  asked GitHub and answered "This install: version 0.7.1. The latest release: 0.7.1." The game
+  was not started on the Deck afterwards.
+- (This section and what follows it in the 0.7.1 notes above were written after commit 423c230.)
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and
