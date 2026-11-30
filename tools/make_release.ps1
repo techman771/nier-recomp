@@ -18,7 +18,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'the version is three numbers,
 if (Get-Process nier -ErrorAction SilentlyContinue) { throw 'the game is running' }
 if (-not $Iscc) { $Iscc = "$root\tools\InnoSetup\ISCC.exe" }
 if (-not (Test-Path $Iscc)) { throw "Inno Setup's ISCC.exe was not found at $Iscc" }
-$inputs = 'tools/gamefiles.cpp', 'tools/installer.iss', 'tools/release_readme.txt', 'tools/make_release.ps1', 'tools/gen_gamelink.py', 'tools/compile_ppc.ps1', 'tools/get_dlss.ps1', 'tools/get_dlss.cmd', 'recomp/config', 'LICENSE'
+$inputs = 'tools/gamefiles.cpp', 'tools/installer.iss', 'tools/release_readme.txt', 'tools/make_release.ps1', 'tools/gen_gamelink.py', 'tools/compile_ppc.ps1', 'tools/get_dlss.ps1', 'tools/get_dlss.cmd', 'tools/deck_install.py', 'tools/deck-install.sh', 'tools/deck-launch.sh', 'recomp/config', 'LICENSE'
 if (-not $Test -and (git status --porcelain -- $inputs)) { throw "uncommitted changes in the release's own files: commit them first, or use -Test" }
 $hash = (git rev-parse --short HEAD).Trim()
 $name = "NieR-Gestalt-Recompiled-$Version"
@@ -69,6 +69,19 @@ try {
         'echo.',
         'pause')
     Copy-Item tools\XenonRecomp\thirdparty\simde\COPYING "$stage\licences\SIMDe.txt"
+    # For the Steam Deck (and other Linux with Proton): the script that does there what Setup does on
+    # Windows, the launch script, and Microsoft's HLSL compiler, which Proton lacks. Scripts go out with
+    # LF line ends whatever this checkout has. The compiler DLL is the copy the Windows SDK provides for
+    # shipping with applications (Redist\D3D\x64); it is kept in a folder of its own so that on Windows
+    # the game goes on using the system's, and deck_install.py puts it beside nier.exe. Never committed.
+    foreach ($script in 'deck_install.py', 'deck-install.sh', 'deck-launch.sh') {
+        [IO.File]::WriteAllText("$stage\$script", ((Get-Content "tools\$script" -Raw) -replace "`r`n", "`n"), (New-Object Text.UTF8Encoding $false))
+    }
+    $redist = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll'
+    if (-not (Test-Path $redist)) { throw "the Windows SDK's redistributable d3dcompiler_47.dll was not found at $redist" }
+    if ((Get-AuthenticodeSignature $redist).Status -ne 'Valid') { throw 'd3dcompiler_47.dll is not signed by Microsoft as expected' }
+    New-Item -ItemType Directory -Force "$stage\recomp\build\proton" | Out-Null
+    Copy-Item $redist "$stage\recomp\build\proton\"
     Copy-Item tools\build\nier_gamefiles.exe "$stage\"
     Copy-Item LICENSE "$stage\LICENSE.txt"
     Copy-Item tools\SDL3\LICENSE.txt "$stage\licences\SDL3.txt"
@@ -87,6 +100,10 @@ try {
         '  (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll): MIT',
         '  licence, AMD-FidelityFX.txt.  https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK',
         '',
+        'Microsoft Direct3D shader compiler (recomp\build\proton\d3dcompiler_47.dll), used',
+        '  under Proton only: redistributed unchanged from the Windows SDK under the SDK''s',
+        '  licence terms for its redistributable files. (c) Microsoft Corporation.',
+        '',
         'Not in this package: the compiler that builds the game''s code on your machine,',
         'llvm-mingw (LLVM, Apache 2.0 with LLVM exception; mingw-w64). It is downloaded',
         'from https://github.com/mstorsjo/llvm-mingw and deleted again after the build.',
@@ -104,8 +121,18 @@ try {
 
     $zip = "$root\dist\$name.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force -Confirm:$false }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    # Entry names with forward slashes: CreateFromDirectory in Windows PowerShell writes backslashes, and such a
+    # zip unpacks on Linux (the Steam Deck) as loose files with no folders.
+    $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem $stage -Recurse -File) {
+            $entry = "$name/" + $file.FullName.Substring($stage.Length + 1).Replace([char]92, [char]47)
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally { $archive.Dispose() }
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try { if ($archive.Entries | Where-Object { $_.FullName.Contains([char]92) }) { throw 'the zip has backslashes in its entry names' } } finally { $archive.Dispose() }
     $out = "$root\dist"
     $icon = "$root\tools\icon\nier.ico"   # also in nier.exe, when it is there (compile_ppc.ps1)
     $iconArg = if (Test-Path $icon) { "/DIcon=$icon" } else { "/DNoIcon" }

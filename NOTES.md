@@ -3044,6 +3044,70 @@ otherwise; nothing logged in them and the render thread never over 10 ms.
   records while moving around, and its walk every 1800 frames then takes 5.6 ms, more than a
   frame at 240 fps. Not done: spreading the walk over several frames.
 
+### Steam Deck installer, 2026-11-29: runs on the Deck, and the game starts from the entry it makes
+
+The user: "it would be a good idea to have an installer for Steam Deck".
+
+- `tools/deck_install.py`, started by `tools/deck-install.sh` (`bash deck-install.sh` in the unzipped
+  release folder, Desktop Mode). Python because SteamOS has it and nothing else needs installing.
+  The same steps as Setup and nier_gamefiles.exe on Windows, done in place: the game from a folder
+  or an .iso (the XDVDFS reader and the DLC search ported from gamefiles.cpp), then the build:
+  jumptables.exe and XenonRecomp.exe are Windows programs and are run with Proton
+  (`<Proton>/proton run`, a prefix of its own under recomp/gamebuild, relative paths so that no
+  Windows paths are needed), nier.toml is assembled as make_config.ps1 does, and the sources are
+  compiled with the Linux build of the same llvm-mingw release (84 MB, checked by SHA-256, removed
+  afterwards), as `x86_64-w64-mingw32-clang++` with the options of gamefiles.cpp. Proton is found in
+  the Steam libraries (Experimental first, then the highest numbered).
+  Unattended: `--game <folder or .iso> [--dlc <folder>] [--proton] [--toolchain] [--keep] [--no-steam]`.
+- Microsoft's d3dcompiler_47.dll (Proton's own cannot compile the game's shaders): decided by the
+  user, shipped in the release. make_release.ps1 takes the copy the Windows SDK provides for
+  shipping with applications (Windows Kits\10\Redist\D3D\x64), checks its signature, and puts it
+  in recomp\build\proton\ so that on Windows the game keeps using the system's; deck_install.py
+  copies it beside nier.exe. It is never committed. Setup leaves the Deck's files out.
+- The Steam entry (the user: "rename the Steam entry to NieR Gestalt during the Add to Steam
+  portion"). steamos-add-to-steam hands Steam a file and Steam names the entry after it, "nier.exe".
+  First try, wrong: a desktop entry (Name, Exec = nier.exe). Steam took the name but made the
+  desktop file itself the program, which cannot start (the user: "does not work"). A hard link
+  with the name and no .exe ending is no way round it: Proton does not run it (tried with
+  jumptables.exe: with the ending it writes its files, without it nothing runs and proton still
+  exits 0).
+- Now (decided by the user): deck_install.py writes the entry itself (`write_steam_entry`). Steam
+  only reads these files when it starts, so it is closed (`steam -shutdown`) and started again;
+  not in Gaming Mode. `userdata/<account>/config/shortcuts.vdf` is Steam's binary key/value
+  format (0 list, 1 string, 2 number, 8 end; an entry: appid, appname, Exe quoted, StartDir with
+  a trailing slash, LaunchOptions, ..., tags): read, checked to write back to the same bytes,
+  the entry for this nier.exe renamed or a new one added (appid: CRC-32 of the path and name,
+  top bit set), with `"<folder>/deck-launch.sh" %command%` as its launch options. Proton is
+  forced through "CompatToolMapping" in config/config.vdf, a block keyed by the appid with Steam's
+  name for the tool (proton_experimental, proton_<N>, or a custom tool's own name). Both files
+  are copied aside first (`.before-nier-<time>`); a file that does not read back, or anything
+  else unexpected, changes nothing and the game is added Steam's own way with the steps printed.
+  `--add-to-steam` does only this step.
+- Tested on copies of the Deck's own two files on this PC: the existing entry for the new copy
+  renamed with its options (its Proton mapping was there already and left alone); a second run
+  changes nothing; a new folder gets a new entry and a mapping, and taking the new block out of
+  config.vdf gives the old file; no shortcuts.vdf at all gives a file with the one entry; a cut
+  file is refused untouched. Run by the user at the Deck against Steam itself
+  (`bash deck-install.sh --add-to-steam`, after an attended install of their own): "it works".
+- Tested on this PC only, the parts that do not need Linux: the folder check, a real disc image of
+  another game read and refused, an image packed from the game folder extracted with every file
+  identical, the DLC package found and copied.
+- The release zip had backslashes in its entry names (ZipFile.CreateFromDirectory in Windows
+  PowerShell 5.1), which unpack on Linux as loose files with no folders. make_release.ps1 now
+  writes the entries itself with forward slashes and checks the result. A check with Python's
+  zipfile is worthless for this: on Windows it turns the backslashes into slashes when it reads
+  the names (read the central directory raw).
+- Run on the user's Deck over ssh (SteamOS 3.9.5, Python 3.14.6; Proton Experimental picked from
+  Experimental, 11.0 and GE), in a new folder, unattended with the game and DLC folders already
+  on the Deck: 2 minutes in all, of which the copy of 6 GB and Proton's first start are most.
+  `proton run` ran both tools outside Steam with relative paths; 89 files compiled 7 at a time.
+  The nier_game.dll it built is byte for byte the one built on Windows (sha256 23959362...): one
+  game code for every player on either system. The zip unpacked into its folders, the scripts
+  had LF line ends, the DLL was put beside nier.exe, and what the build made was removed.
+- Not tested: starting the game from that folder (it has to be added to Steam on the Deck
+  itself), the questions and the zenity / kdialog pickers of an attended run, a disc image on
+  the Deck, steamos-add-to-steam.
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and

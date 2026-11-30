@@ -35,6 +35,22 @@ Using the zip instead
   3. Run build_game.cmd to build the game's code (recomp\build\nier_game.dll).
   4. Start recomp\build\nier.exe.
 
+Steam Deck (use the zip, not Setup)
+  The game runs there through Proton. In Desktop Mode:
+  1. In Steam, install "Proton Experimental" (Library, tick Tools in the filter).
+  2. Unzip this package somewhere with 8 GB free, for example Documents.
+  3. Open the unzipped folder in Dolphin, right-click an empty spot, choose
+     Open Terminal Here, and type:   bash deck-install.sh
+     It asks for your copy of the game (a folder or a disc image), copies it,
+     builds the game's code (it downloads a compiler, 84 MB, and removes it
+     again; a few minutes) and offers to add the game to Steam.
+  4. In Steam, the game's Properties: under Compatibility force Proton
+     Experimental; under Launch Options put the line the script printed
+     ("...deck-launch.sh" %command%). The launch script holds the GPU clock
+     steady while the game runs, which removes a slight judder.
+  Settings that held 60 fps on an LCD Deck: 60 Hz, Frame Rate 60, Output
+  Resolution 720p, Upscaling FSR 3.1 Native, Shadows High.
+
 Downloadable content ("The World of Recycled Vessel" / "15 Nightmares")
   Setup can add it from a folder. By hand: put the content package, as an
   Xbox 360 stores it, into dlc\535107E8\00000002\ - or, if you have it already

@@ -75,8 +75,12 @@ before step 7; a build made without it has no DLSS support at all.
 
 ## Steam Deck
 
-Add `nier.exe` to Steam as a non-Steam game, run it with Proton, and use the launch script so the
-shader compiler shipped with the build is used and the GPU clock is held steady:
+A release's zip sets itself up on the Deck: unzip it in Desktop Mode and run `bash deck-install.sh`
+in the folder (`tools/deck_install.py`). Like Setup on Windows it takes your copy of the game from a
+folder or a disc image and builds the game's code from it; the two recompiler tools are run with
+Proton and the code is compiled with the Linux build of the same llvm-mingw. It then offers to add
+the game to Steam. Run the game with Proton, and use the launch script so that the GPU clock is held
+steady:
 
     "/path/to/NieR-Recomp/deck-launch.sh" %command%
 

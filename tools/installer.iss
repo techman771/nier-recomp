@@ -61,7 +61,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"
 Name: "dlss"; Description: "Download NVIDIA's DLSS files (GeForce RTX cards only; 276 MB from NVIDIA's GitHub, 60 MB kept)"; Flags: unchecked
 
 [Files]
-Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; (Not the Steam Deck's files: its scripts, and the shader compiler DLL that only Proton needs.)
+Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "deck-install.sh,deck-launch.sh,deck_install.py,\recomp\build\proton\*"; Flags: recursesubdirs ignoreversion
 ; Also unpacked to a temporary folder while the wizard runs, to check the game before installing.
 Source: "{#Stage}\nier_gamefiles.exe"; Flags: dontcopy
 
