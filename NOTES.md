@@ -3298,6 +3298,27 @@ players to mend it by hand.
   nothing was compiled, saves and settings as they were). Without the feed file the same script
   asked GitHub and answered "This install: version 0.7.1. The latest release: 0.7.1." The game
   was not started on the Deck afterwards.
+- The PC install was brought to 0.7.1 later the same day the way the release notes tell 0.7.0's
+  players to: the 0.7.1 Setup into the same folder, unattended (`/VERYSILENT /SUPPRESSMSGBOXES
+  /MERGETASKS="!dlss" /DIR=...`, no `/GAME`). 53 s; all of the release's files in place, the
+  uninstall entry at 0.7.1, saves, settings, the game, the DLC and NVIDIA's files as they were, and
+  the copy starts (version 0.7.1, font and animation read, the list's 2,772 shaders and pipelines
+  ready in 3.4 s from the cache it already had). Setup's "build" step always builds, stamp or no
+  stamp, so running Setup over an install compiles the game's code again and downloads the
+  compiler for it (191 MB); here a copy of tools\llvm-mingw was put in
+  recomp\gamebuild\toolchain beforehand (with its `unpacked` file) so that nothing was downloaded.
+  The DLL came out the same (23959362...).
+- Mended for the release after 0.7.1: Setup asks for `build <app> --if-changed`, which leaves the
+  DLL alone (no compiler fetched, "The game's code is already built") when it is there, its
+  nier_game.stamp is this package's BuildStamp and Nier\default.xex is the right file.
+  build_game.cmd asks without the option and always builds. deck_install.py does the same when
+  `bash deck-install.sh` is run over an install (`--rebuild` builds regardless). An install made
+  by 0.7.0 has no stamp, so the first Setup over it still builds once. Tried in a scratch copy of
+  the 0.7.1 package with the new helper: no DLL, built (31 s, 23959362...); again, left alone in
+  under a second with no toolchain folder made; a stamp that differs, built; the right stamp with
+  another default.xex, refused as before. The Deck script's check was tried on Windows with
+  stand-ins for Proton and the build (five cases), not on the Deck, which was asleep; the changed
+  installer.iss compiles but no Setup made from it was run (no second install on this PC).
 - (This section and what follows it in the 0.7.1 notes above were written after commit 423c230.)
 
 ## Shelved by the user, 2026-11-25

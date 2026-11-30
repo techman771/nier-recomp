@@ -363,14 +363,15 @@ begin
     else if Pos(Lowercase(App + '\dlc'), Lowercase(Trim(DlcEdit.Text))) <> 1 then
       Mark(App + '\dlc');
   end;
-  // The game's own code: built here, from the player's copy, into nier_game.dll.
+  // The game's own code: built here, from the player's copy, into nier_game.dll. Not again when
+  // Setup is run over an install whose DLL was built from the same things (--if-changed).
   if GameInstalled then
   begin
     Progress.SetText('Building the game''s code...', '');
     Progress.SetProgress(0, 1000);
     Progress.Show;
     try
-      Code := RunTool('build ' + Quoted(App));
+      Code := RunTool('build ' + Quoted(App) + ' --if-changed');
     finally
       Progress.Hide;
     end;

@@ -6,9 +6,11 @@
 //   nier_gamefiles checkdlc <folder>                 is there NieR downloadable content in it?
 //   nier_gamefiles dlc   <folder> <root>             copies it into <root>\dlc\535107E8\00000002
 //   nier_gamefiles list  <.iso>                      lists a disc image's files
-//   nier_gamefiles build <root> [--toolchain <folder>] [--jobs <n>] [--keep]
+//   nier_gamefiles build <root> [--toolchain <folder>] [--jobs <n>] [--keep] [--if-changed]
 //                                                    builds <root>\recomp\build\nier_game.dll, the game's own
-//                                                    code, from <root>\Nier\default.xex (see BuildGame)
+//                                                    code, from <root>\Nier\default.xex (see BuildGame);
+//                                                    --if-changed (Setup): not when it is there already and
+//                                                    was built from the same things (nier_game.stamp)
 //   nier_gamefiles update <root> <address> <sha256> <game's process id>
 //   nier_gamefiles finish-update <root> <game's process id>
 //                                                    the two halves of an update, started by the game (see Update)
@@ -952,7 +954,7 @@ int wmain(int argc, wchar_t** argv)
         if (mode == L"build" && argc >= 3)
         {
             fs::path toolchain;
-            bool keep = false;
+            bool keep = false, ifChanged = false;
             unsigned jobs = 0;
             for (int i = 3; i < argc; i++)
             {
@@ -960,12 +962,28 @@ int wmain(int argc, wchar_t** argv)
                 if (option == L"--toolchain" && i + 1 < argc) toolchain = argv[++i];
                 else if (option == L"--jobs" && i + 1 < argc) jobs = unsigned(_wtoi(argv[++i]));
                 else if (option == L"--keep") keep = true;
+                else if (option == L"--if-changed") ifChanged = true;
                 else return Fail("unknown option");
+            }
+            // Setup run over an install (again, or a newer one whose package builds the same code): the
+            // DLL that is there was built from these very things, so it stays and no compiler is fetched.
+            // build_game.cmd asks without --if-changed and always builds.
+            if (ifChanged)
+            {
+                std::error_code ec;
+                const fs::path root = fs::absolute(argv[2], ec), built = root / "recomp" / "build";
+                if (fs::is_regular_file(built / "nier_game.dll", ec) && BuildStamp(root) == ReadWord(built / "nier_game.stamp")
+                    && FileSha1(root / "Nier" / "default.xex") == kXexSha1)
+                {
+                    printf("STATUS The game's code is already built\nPROGRESS 1000\nDONE\n");
+                    fflush(stdout);
+                    return 0;
+                }
             }
             return BuildGame(argv[2], toolchain, keep, jobs);
         }
     }
     catch (const std::exception& e) { return Fail(e.what()); }
-    printf("nier_gamefiles check <folder or .iso> | game <folder or .iso> <root> | checkdlc <folder> | dlc <folder> <root> | build <root> [--toolchain <folder>] [--jobs <n>] [--keep]\n");
+    printf("nier_gamefiles check <folder or .iso> | game <folder or .iso> <root> | checkdlc <folder> | dlc <folder> <root> | build <root> [--toolchain <folder>] [--jobs <n>] [--keep] [--if-changed]\n");
     return 1;
 }

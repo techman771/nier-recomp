@@ -1213,6 +1213,7 @@ def main():
     parser.add_argument("--proton")
     parser.add_argument("--toolchain")
     parser.add_argument("--keep", action="store_true", help="keep the compiler and the recompiled sources")
+    parser.add_argument("--rebuild", action="store_true", help="build the game's code even when it is already built")
     parser.add_argument("--no-steam", action="store_true")
     parser.add_argument("--add-to-steam", action="store_true", help="only add the game to the Steam library")
     parser.add_argument("--yes", action="store_true", help="ask nothing")
@@ -1276,7 +1277,14 @@ def main():
             copy_dlc(os.path.expanduser(dlc), root)
 
         say()
-        build_game(root, proton, steam_root, arguments.toolchain, arguments.keep)
+        # Run again over an install (to add the DLC, or after copying a newer version's files in): the
+        # DLL that is there was built from these very things, so it stays and no compiler is fetched.
+        built = os.path.join(root, "recomp", "build")
+        if (not arguments.rebuild and os.path.isfile(os.path.join(built, "nier_game.dll"))
+                and build_stamp(root) == first_line(os.path.join(built, "nier_game.stamp"))):
+            say("The game's code is already built (recomp/build/nier_game.dll); it is left as it is. (--rebuild builds it again.)")
+        else:
+            build_game(root, proton, steam_root, arguments.toolchain, arguments.keep)
 
         # Microsoft's HLSL compiler beside nier.exe: the game takes that copy under Proton (main.cpp).
         shader_compiler = os.path.join(root, "recomp", "build", "proton", "d3dcompiler_47.dll")
