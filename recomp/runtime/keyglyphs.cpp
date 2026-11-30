@@ -207,6 +207,43 @@ bool DrawKeyboardAtlas(uint8_t* rgba, uint32_t width, uint32_t height)
     return true;
 }
 
+// The port's version for the title screen's corner, in the lettering of the title's own entries
+// (DrawPromptMask below): its colour, a little see-through.
+bool DrawVersionLabel(const std::string& text, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height)
+{
+    if (GameFontReady())
+    {
+        // The game's own typeface, at the size it is stored in.
+        const std::wstring wide(text.begin(), text.end());
+        width = (uint32_t(GameFontWidth(wide, 1.0f)) + 4 + 3) & ~3u;
+        height = 40;
+        rgba.assign(size_t(width) * height * 4, 0);
+        GameFontDraw(rgba.data(), int(width), int(height), wide, 2.0f, 30.0f, 1.0f, 0xD6D0C4, 200, 0);
+        return true;
+    }
+    width = 400;
+    height = 56;
+    std::vector<uint8_t> mask(size_t(width) * height);
+    if (!DrawPromptMask(text, mask.data(), int(width), int(height), 2.0f, false, 0.0f, nullptr, nullptr)) return false;
+    // Cut to the letters, so that the label can sit against the corner.
+    uint32_t left = width, right = 0;
+    for (uint32_t y = 0; y < height; y++)
+        for (uint32_t x = 0; x < width; x++)
+            if (mask[size_t(y) * width + x] > 8) { left = (std::min)(left, x); right = (std::max)(right, x); }
+    if (right < left) return false;
+    const uint32_t cut = ((right - left + 1) + 3) & ~3u;
+    rgba.assign(size_t(cut) * height * 4, 0);
+    for (uint32_t y = 0; y < height; y++)
+        for (uint32_t x = 0; x < cut && left + x < width; x++)
+        {
+            uint8_t* out = &rgba[(size_t(y) * cut + x) * 4];
+            out[0] = 214; out[1] = 208; out[2] = 196;
+            out[3] = uint8_t(mask[size_t(y) * width + left + x] * 190 / 255);
+        }
+    width = cut;
+    return true;
+}
+
 // The title prompt in the style of the game's own: a bold serif, widely spaced, with a soft glow.
 // Centred in the box and shrunk to fit it; white on black, one byte per pixel.
 bool DrawPromptMask(const std::string& text, uint8_t* mask, int width, int height, float scale, bool glow, float iconWidth, float* iconLeft, const float* band)

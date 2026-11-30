@@ -156,6 +156,11 @@ namespace
     // lists its saves again and finds the other page's. The page is kept in settings.ini.
     constexpr int kSavePages = 10;
     std::atomic<int> gPageDirection{ 1 };   // which way the next turn goes (SavePageTurn: Left sets -1)
+    // When the save list last took input, and with its cursor on which row (SavePageTurn). The game
+    // also asks for a storage device by itself, at the title, as long as there are no saves at all:
+    // that must not turn the page (it did, so a new install began on page 2).
+    std::atomic<uint64_t> gSaveListAt{ 0 };
+    std::atomic<uint32_t> gSaveListRow{ 0 };
     int SavePage() { return std::clamp(Settings().savePage.load(), 1, kSavePages); }
     bool PagedPackage(const std::string& package) { return package.rfind("GAME_DATA", 0) == 0; }
     std::string PackageFolder(const std::string& package)
@@ -334,6 +339,21 @@ GUEST_IMPORT(XamContentClose)
     ctx.r3.u64 = overlapped ? X_ERROR_IO_PENDING : 0;
 }
 
+// When the game starts: the page the save list was left on is kept only while it holds a save;
+// otherwise the list opens on page 1. (Version 0.7.0 turned the page on every start that found no
+// saves at all, see XamShowDeviceSelectorUI below, so a new install sat on an empty page 2 or later.)
+void SavePageStart()
+{
+    const int page = SavePage();
+    if (page == 1) return;
+    WIN32_FIND_DATAA found;
+    const HANDLE search = FindFirstFileA((SaveFolder() + "\\page" + std::to_string(page) + "\\GAME_DATA*").c_str(), &found);
+    if (search != INVALID_HANDLE_VALUE) { FindClose(search); return; }
+    Log("[xam] save page %d holds no saves: back to page 1\n", page);
+    Settings().savePage = 1;
+    SettingsSave();
+}
+
 // A console shows a storage device picker here. The game only asks from the save list's fourth row,
 // and there is one virtual hard drive, so the request is put to another use: it turns to the next
 // page of saves (see SavePage above). The game takes the answer as a newly chosen device and lists
@@ -341,7 +361,15 @@ GUEST_IMPORT(XamContentClose)
 GUEST_IMPORT(XamShowDeviceSelectorUI)
 {
     const uint32_t deviceOut = ctx.r7.u32, overlapped = ctx.r8.u32;
-    if (GetEnvironmentVariableA("NIER_STORAGE_MESSAGES", nullptr, 0) == 0)
+    // Only the save list's page row turns the page: the list took input a moment ago with its cursor there.
+    const uint64_t listAt = gSaveListAt.load();
+    const bool fromRow = listAt && GetTickCount64() - listAt < 1000 && gSaveListRow.load() == 3;
+    if (GetEnvironmentVariableA("NIER_STORAGE_MESSAGES", nullptr, 0) == 0 && !fromRow)
+    {
+        gPageDirection = 1;
+        Log("[xam] the game asked for a storage device by itself (frame %llu): the save page stays %d\n", GpuFrameCount(), SavePage());
+    }
+    else if (GetEnvironmentVariableA("NIER_STORAGE_MESSAGES", nullptr, 0) == 0)
     {
         const int direction = gPageDirection.exchange(1);
         Settings().savePage = (SavePage() - 1 + direction + kSavePages) % kSavePages + 1;
@@ -663,6 +691,8 @@ bool SavePageTurn(PPCRegister& r30)
     const bool pressedLeft = left && !wasLeft, pressedRight = right && !wasRight;
     wasLeft = left;
     wasRight = right;
+    gSaveListAt = GetTickCount64();
+    gSaveListRow = R32(r30.u32 + 8360);
     if (GetEnvironmentVariableA("NIER_STORAGE_MESSAGES", nullptr, 0) > 0 || R32(r30.u32 + 8360) != 3) return false;
     if (!pressedLeft && !pressedRight) return false;
     gPageDirection = pressedLeft ? -1 : 1;

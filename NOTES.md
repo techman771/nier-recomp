@@ -3108,6 +3108,170 @@ The user: "it would be a good idea to have an installer for Steam Deck".
   itself), the questions and the zenity / kdialog pickers of an attended run, a disc image on
   the Deck, steamos-add-to-steam.
 
+### Release 0.7.0 published, 2026-11-30
+
+https://github.com/techman771/nier-recomp/releases/tag/v0.7.0, tag v0.7.0 on commit 654f9e1: the
+installer (13 MB) and the zip (45 MB), built by `make_release.ps1 -Version 0.7.0`.
+
+- Checked before it went up: built from committed source only; no game files, no NVIDIA files, no
+  saves or settings in it, and nothing personal (the build path `C:\Projects\Nier Recomp` is in
+  the exe and the PDB); the zip unpacked, the game added and `nier_gamefiles.exe build` run in a
+  scratch folder gave the same nier_game.dll as before (sha256 23959362...), and that copy
+  booted with 1,533 pipelines. Put on GitHub as a draft first; the user then uninstalled their
+  copy, ran the release's own Setup as a new user would ("installed confirmed test is good to
+  go") and said to publish.
+- Do not install a second copy with Setup on the development PC to test a package: the install
+  is recorded under one AppId, and installing elsewhere and uninstalling again would take the
+  user's own install's uninstall record with it. Test packages from the zip in a scratch folder.
+- GitHub's public API gives each release asset's SHA-256 (`digest`), which an updater can check
+  a download against.
+- Next, asked for by the user: 0.7.1 with an updater in the game (a notice of a new version, then
+  an update that asks first, downloads, rebuilds the game's code and restarts; usable with a
+  controller).
+
+### 0.7.1 in progress, 2026-11-30: updater, the game's own font, Yonah's walk on the waits (nothing committed)
+
+Asked for by the user after 0.7.0 went out. State at the end of the session's work; see the code
+for the details (update.cpp, gamefont.cpp, tools/gamefiles.cpp "update").
+
+- Version: the `VERSION` file (0.7.1). compile_ppc.ps1 writes recomp/runtime/version.gen.h
+  (`NIER_VERSION`); make_release.ps1 refuses a `-Version` that differs (except `-Test`).
+- The check (update.cpp, a thread started after SettingsLoad): one WinHTTP request to
+  api.github.com/repos/techman771/nier-recomp/releases/latest; the release's zip is found by its
+  name and taken with its size and `digest` (SHA-256). `check_updates` in settings.ini and a
+  "Check for Updates" row on the PC Settings page (item 76) turn it off; `skip_update` holds a
+  version the player skipped. `NIER_UPDATE_FEED=<file>` gives the answer from a file,
+  `NIER_UPDATE_ANSWER=<1/0/2>` answers the offer after 1.5 s, `NIER_UPDATE_DUMP` /
+  `NIER_SCREEN_DUMP=<file>` save the screens as PPM (all for tests).
+- The offer (UpdateOffer, after PrewarmWait, before the game begins): a screen the game draws
+  itself, answered with a controller (A update, B not now, Y skip; the names follow the
+  controller in use), or Enter / Esc / S. The loops hand an empty frame to the presenter each
+  pass, as PrewarmWait does: without one nothing new is shown.
+- The update on Windows, tested end to end in a scratch install with a local package and feed
+  (19 s without a rebuild, 50 s with one; the game restarted by itself and did not offer again):
+  the game copies nier_gamefiles.exe to update\nier_update.exe and runs `update <root> <address>
+  <sha256> <pid>` with its output on a pipe (STATUS / PROGRESS / ERROR / READY lines, shown as they
+  come). That half is frozen: download (WinHTTP; https only, or a local file for tests), SHA-256,
+  `tar -xf` into update\new, then the NEW package's nier_gamefiles.exe (as update\nier_finish.exe)
+  with `finish-update <root> <pid>`. That builds the game's code in update\new from a copy of the
+  installed default.xex only when it has to: `nier_game.stamp` beside the DLL is a hash of what it
+  was built from (the two tools, gamelink_dll.cpp, ppc_context.h, the three config files, the
+  compiler's name and options); every build writes it, so 0.7.0 installs rebuild once. Then
+  READY, the game closes, the new files are moved over the old ones (which are put back if any
+  move fails), and nier.exe is started. The next start sees update\nier_finish.exe, logs "started
+  after an update", makes no offer and clears the folder.
+- The Steam Deck (asked for by the user before 0.7.1 goes out: "let's get the auto-updater working
+  on deck before releasing"). Under Wine the game writes update\request.txt (version, address,
+  SHA-256, size, pid) and reads update\status.txt in the same words as the Windows updater's
+  pipe. The rest is tools/deck-launch.sh and tools/deck_install.py (their headings say it all):
+  - deck-launch.sh, while the game runs, looks for the request once a second and runs the
+    INSTALLED deck_install.py `--update-requested`: download (urllib; https, or a local file for
+    tests), SHA-256, unpack with zipfile into update/new, then the NEW package's own
+    deck_install.py `--finish-update <install>`: builds nier_game.dll in update/new from a copy
+    of the installed default.xex when `nier_game.stamp` differs (build_stamp: as BuildStamp on
+    Windows, with the Linux compiler's name; every build writes it), puts d3dcompiler_47.dll
+    beside the new nier.exe, writes update/ready.txt and READY. The game closes; the launcher
+    then runs the new script's `--apply-update <install>` (files moved in with os.replace, the
+    old ones put back if one fails; update/applied.txt, which the game reads as "started after
+    an update") and starts the game again with the same command, in a loop. As on Windows the
+    installed half is frozen: launcher, --update-requested, and the two calls into the new one.
+  - If the game is closed before READY the launcher stops the updater (it runs in a session of
+    its own, its pid in update/updater.pid; the pid is only used if that process is still
+    deck_install.py) and removes update/new.
+  - `bash deck-install.sh --update`: the same by hand in Desktop Mode with the game closed (the
+    game's own message says so when nothing answers its request within 15 s, i.e. when it was
+    not started through deck-launch.sh). It asks GitHub itself (NIER_UPDATE_FEED=<file> as in
+    the game) and compares with the `VERSION` file make_release.ps1 now puts in a package.
+  - The updater is run without Steam's LD_LIBRARY_PATH and LD_PRELOAD (its runtime's older
+    libraries and the overlay are not for the system's python or the compiler), and the two
+    Windows tools without DISPLAY, so that nothing of Wine's can open over the game.
+  - The compile uses the memory free at the time (MemAvailable), not the total: 6 at a time on
+    the Deck instead of 7, also for a first install.
+  - deck-launch.env beside deck-launch.sh, when there, is read first (settings without editing
+    the launch options; used for the test's NIER_UPDATE_FEED).
+  - Tested on the Deck over ssh in the test folder (Documents/NieR-installer-test), with two
+    -TEST packages built from the working copy (one with VERSION 0.7.0, one 0.7.1) and a feed
+    file naming the second: a first install (2 min 13 s, the same nier_game.dll, sha256
+    23959362...); `--update` by hand with nothing to rebuild (1.7 s, 516 files; a second run
+    says there is nothing to do); the launcher with a stand-in for the game
+    (%TEMP%\claude\decktest\standin.sh: writes the request, waits for READY) and the stamp
+    removed: download, compiler, rebuild, READY, files in place, started again, 2 min 15 s, the
+    same DLL; the stand-in leaving at "Compiling": everything stopped, update/new gone, the
+    version unchanged. Again with Steam's runtime folders in LD_LIBRARY_PATH and a preload set:
+    the same.
+  - First try by the user in Gaming Mode: "install looks stalled at reading the game code".
+    jumptables.exe, started with `proton run` from the launcher, sat for six minutes in a read
+    from Wine's server and never wrote anything; the same command typed over ssh at that moment,
+    beside the running game, took 2.5 s. Narrowed over ssh by adding groups of what Steam had
+    set for the game: gamescope's and the overlay's Vulkan layers do not matter, Mesa's cache
+    settings do not matter; Steam's ids for the game do (SteamAppId, SteamGameId,
+    SteamOverlayGameId, SteamClientLaunch, SteamEnv, SteamDeck: with these the tool hangs, 45 s
+    limit reached, also with no game running). Fix: deck_install.py `plain_environment()` drops
+    everything but a login's variables (and NIER_*) at the start of --update-requested and of
+    --finish-update when the game asked; the launcher test with those ids set then ran through
+    (2 min 7 s). Also: the two tools get ten minutes at most (then an error instead of a wait
+    for ever), the game gives up after twelve minutes without a new line in status.txt, and
+    --finish-update makes nothing ready when the game has taken its request back. Killing the
+    hung tool by hand gave the game its error line ("jump tables could not be read"), update/new
+    was removed and the game went on: the failure path works in Gaming Mode.
+    (pgrep -f with the tool's name in an ssh command also matches that command: it killed the
+    ssh session twice. Use ps and a bracketed letter.)
+  - Second try by the user in Gaming Mode: "It works". The game closed, the launcher put the
+    files in place and ran Steam's own command a second time; the game came back as 0.7.1
+    ("started after an update", no second offer). Their Deck install is now the 0.7.1 -TEST
+    package (the folder still has 0.7.0-TEST in its name).
+- Save pages, a new install began on page 2 (the user: "set the default page to 1 for saves. It's
+  defaulting to page 2"). The note above that "the game only ever calls XamShowDeviceSelectorUI
+  from this row" is wrong: with no saves at all the game asks for a storage device by itself at
+  the title (frame 612 of a test start with an empty save folder, same call chain as everything
+  on that thread), and the port turned the page for it; again on every start until a save
+  existed. Seen in the user's fresh 0.7.0 install (settings.ini save_page = 2, no saves).
+  Fixed in xam.cpp: SavePageTurn (it runs whenever the save list takes input) notes the time
+  and the cursor's row, and the selector call turns the page only when that was within a second
+  and on row 3; otherwise it answers as before and logs "asked for a storage device by itself".
+  SavePageStart (main, after LoadGame) puts an install back on page 1 when the page it was left
+  on holds no GAME_DATA*, which mends installs 0.7.0 had moved. Test starts (scratch settings
+  and saves, %TEMP%\claude\pagetest2.ps1): no saves, page 1 -> stays 1; no saves, page 2 ->
+  back to 1; saves on page 1, settings on 3 -> back to 1; a save on page 2, settings on 2 ->
+  kept; on the list, A / Right / Left / Left on the row -> 2, 3, 2, 1 as before. (The load
+  list's cursor starts on the newest save, GAME_DATA1 here: two Downs reach the row.)
+- The game's font (gamefont.cpp, formats in its heading): FONT/FONT_MAIN.X360.BIN and
+  FONT/FONT_VRAM.X360.BIN in media\layer2.cpk, read through the archive's @UTF index. 3,866
+  glyphs, a 1024x1024 tiled 32-bit picture whose four bytes are four layers of glyphs. Used for
+  the offer and update screens, "Preparing shaders" and the version label; when it cannot be read
+  those fall back to GDI+ as before. '#' has no glyph in the game's font.
+- The version on the title screen ("Version 0.7.1", bottom right): drawn by the renderer while
+  glyphs.cpp sees the title's own images asked for (TitleScreenShowing). Built; not yet looked at.
+- Yonah's walk on the port's own waits ("Preparing shaders", the update's progress), bottom right:
+  the user first asked for the game's loading emblem (2D/LOADING/LOAD_NORMAL.2DP, one 128x128
+  DXT5 texture; drawn turning, then dropped), then for "the 2d yonah walking animation like on the
+  initial loading screen". That is 2D/LOADING/LOADING_MOVE (.2DV and .2DP, media\layer1.cpk),
+  read by gamefont.cpp (LoadWalk, GameWalkerDraw; the formats are in its heading). What was
+  worked out of the 2D packages:
+  - .2DV: three "KPKy" parts. "HEAP" (at 0x1000): offsets from "HEAP" of the texture list (+8),
+    the names (+12) and the texture headers (+16), the count (+28); 32 bytes a texture: "TX2D",
+    name offset, 0, header offset, header size (0x40), pixel offset in the .2DP, pixel bytes, 0.
+    A header is a console D3DBaseTexture; its words at +0x1C are the GPU's texture words (tiled
+    and row length in the first, format and byte order in the second, size in the third).
+  - "0DPS" (the .spd part): sprites (name, parent, x, y, width, height), then at +0xF8 of this
+    package 24 bytes an animation (name, length in seconds, repeats, -1, offset of its tracks,
+    how many) and 56-byte tracks (sprite name, twelve floats, four bytes of kind). Kinds 0B / 0D
+    step the left and right of the sprite's rectangle in its texture, 0C / 0E the top and bottom
+    (each: seconds a step, pixels a step, steps before it starts again); 05 / 06 move the sprite
+    the other way by the same steps, so the picture stays where it is.
+  - LOADING_MOVE has three textures: uv01 a run (5x3 cells of 73 x 114.67, 0.1 s each, the
+    animation 1 s long), uv05 the walk (5x4 cells of 76 x 143.5, rows 143.75 apart, 0.1 s each,
+    2 s long), uv04 a stumble and a fall (5x5 cells of 168 x 114, 0.17 s each). All DXT3, grey
+    with the figure in the alpha. LOADING_STAND holds her standing and waving; the _KAINE and
+    _EMIL packages the same for them; LOAD_LONG / LOAD_SERIOUSLONG a 1280x491 "book" picture.
+  - On the game's screen (1280x720) the walk's cell is at about x 791..867, y 517..661, at its
+    own size. The port draws it at that size (a fifth of the screen's height) but in the bottom
+    right corner, clear of its own words, walking on the spot.
+  - Checked on "Preparing shaders" (pictures saved every 0.1 s with NIER_SCREEN_DUMP: the steps
+    follow one another). The update screen draws her through the same call; not looked at.
+  - tools: %TEMP%\claude\cpk_get.py (lists / copies files of a .cpk), tx2d.py and tx2d_one.py
+    (a package's textures as pictures). Scratch only; what they write is the game's art.
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and

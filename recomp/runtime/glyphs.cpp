@@ -393,8 +393,16 @@ static std::shared_ptr<DecodedTexture> TitleLabelFor(const std::shared_ptr<Decod
     return texture;
 }
 
+static std::atomic<ULONGLONG> gTitleSeen{ 0 };
+bool TitleScreenShowing() { const ULONGLONG seen = gTitleSeen.load(); return seen && GetTickCount64() - seen < 250; }
+
 std::shared_ptr<DecodedTexture> GlyphAtlasFor(const std::shared_ptr<DecodedTexture>& original, uint32_t guestFormat, uint32_t width, uint32_t height)
 {
+    // The title's own images (the "press Start" prompt, the menu's fourth entry) are asked for on every
+    // frame the title screen draws them.
+    if (original && guestFormat == kPromptFormat && ((width == kDlcLabelWidth && height == kDlcLabelHeight) || (width == kDlcLabelTextWidth && height == kDlcLabelTextHeight) ||
+                                                     (width == kPromptWidth && height == kPromptHeight) || (width == kPromptTextWidth && height == kPromptTextHeight)))
+        gTitleSeen = GetTickCount64();
     if (original && guestFormat == kPromptFormat && width == kDlcLabelWidth && height == kDlcLabelHeight)
         return TitleLabelFor(original, false, "Quit to Desktop", kDlcLabelWidth, kDlcLabelHeight, kDlcLabelTextWidth, kDlcLabelTextHeight);
     if (original && guestFormat == kPromptFormat && width == kDlcLabelTextWidth && height == kDlcLabelTextHeight)

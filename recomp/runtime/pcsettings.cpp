@@ -69,6 +69,8 @@ namespace
             { "mute_in_background", &gSettings.muteInBackground, 0, 1 },
             { "mouse_sensitivity", &gSettings.mouseSensitivity, 0, 10 },
             { "button_icons", &gSettings.buttonIcons, 0, 5 },
+            { "check_updates", &gSettings.checkUpdates, 0, 1 },
+            { "skip_update", &gSettings.skipUpdate, 0, 999999999 },
         };
     }
 
@@ -94,6 +96,7 @@ namespace
         T_40fps,
         T_OutputRes, T_OutputResHelp, T_OutScreen,
         T_UpscalingDlss, T_UpscalingHelpDlss,
+        T_Updates, T_UpdatesHelp,
         T_Count
     };
     const char* kStrings[T_Count - kTextBase] = {
@@ -130,6 +133,7 @@ namespace
         "Output Resolution", "The size of the picture. Screen's own fits the display;\na larger one is drawn bigger and scaled down to it.",
         "Screen's own",
         "DLSS", "Choose how a resolution below the screen's is enlarged.\nDLSS (NVIDIA RTX) rebuilds detail over several frames.",
+        "Check for Updates", "Look for a newer version when the game starts\n(one request to GitHub). You are asked before updating.",
     };
     uint32_t gStrings[T_Count - kTextBase] = {};   // guest copies
     std::once_flag gStringsOnce;
@@ -182,6 +186,7 @@ namespace
         { 64, 2, &gSettings.muteInBackground, 1, T_MuteInBackground, T_MuteInBackgroundHelp, { T_Off, T_On } },
         { 65, 6, &gSettings.mouseSensitivity, 10, T_MouseSensitivity, T_MouseSensitivityHelp, {} },
         { 66, 4, &gSettings.buttonIcons, 5, T_Icons, T_IconsHelp, { T_IconAuto, T_IconXbox, T_IconPs4, T_IconPs5, T_IconSteam, T_IconOriginal } },
+        { 76, 2, &gSettings.checkUpdates, 1, T_Updates, T_UpdatesHelp, { T_Off, T_On } },
     };
     // The Frame Rate row lists 30, 40, 60, 120, 144, 240 and Uncapped. Stored values are older than
     // that list: 40 fps was added later and is stored as 7, after the others, and 90 fps (stored as

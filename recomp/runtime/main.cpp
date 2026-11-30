@@ -694,6 +694,7 @@ int main(int argc, char** argv)
     MemoryInit();
     ThreadsInit();
     SettingsLoad();
+    UpdateCheckStart();   // a newer version? (asked while everything else starts)
     PresenterInit();
     FrameReplayRunIfRequested();   // NIER_REPLAY_FRAME: render a saved frame instead of running the game
     // The game's own code is in nier_game.dll, built on this machine from the player's copy of the
@@ -706,8 +707,10 @@ int main(int argc, char** argv)
     }
     BuildFunctionIndex();
     uint32_t entry = LoadGame(gameDir);
+    SavePageStart();  // the save list opens on page 1, unless the page it was left on holds saves
     PrewarmStart();   // shaders and pipelines from the pipeline list
     PrewarmWait();    // ... all built before the game starts (a progress picture when that takes long)
+    UpdateOffer();    // a newer version: the player is asked, and the game may close here for the updater
     ProfilerInit();
     WatchInit();
     BreakInit();

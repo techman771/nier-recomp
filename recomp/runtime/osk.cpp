@@ -19,6 +19,7 @@
 #include "guest.h"
 #include "input.h"
 #include "renderer.h"
+#include "glyphs.h"
 
 using namespace Gdiplus;
 
@@ -250,7 +251,30 @@ bool DrawSmallLabel(const std::string& text, std::vector<uint8_t>& rgba, uint32_
     return true;
 }
 
-bool DrawProgressScreen(uint32_t done, uint32_t total, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height)
+// Yonah's place on both screens: walking in the bottom right corner, at the size the game shows her
+// (a cell of 143.5 pixels on a screen 720 high).
+static void DrawWalker(std::vector<uint8_t>& rgba, uint32_t width, uint32_t height, float seconds)
+{
+    if (seconds >= 0.0f) GameWalkerDraw(rgba.data(), int(width), int(height), float(width) - 200.0f, float(height) - 50.0f, 143.5f * float(height) / 720.0f, seconds, 255);
+}
+
+static bool DrawProgressStill(uint32_t done, uint32_t total, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height);
+
+bool DrawProgressScreen(uint32_t done, uint32_t total, float seconds, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height)
+{
+    static std::vector<uint8_t> still;
+    static uint32_t stillDone = UINT32_MAX, stillTotal = UINT32_MAX, stillWidth = 0, stillHeight = 0;
+    if (done != stillDone || total != stillTotal || still.empty())
+    {
+        if (!DrawProgressStill(done, total, still, stillWidth, stillHeight)) return false;
+        stillDone = done; stillTotal = total;
+    }
+    rgba = still; width = stillWidth; height = stillHeight;
+    DrawWalker(rgba, width, height, seconds);
+    return true;
+}
+
+static bool DrawProgressStill(uint32_t done, uint32_t total, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height)
 {
     if (!StartGdiplus()) return false;
     width = kCanvasWidth;
@@ -266,15 +290,16 @@ bool DrawProgressScreen(uint32_t done, uint32_t total, std::vector<uint8_t>& rgb
         Font title(&family, 54, FontStyleRegular, UnitPixel), note(&family, 30, FontStyleRegular, UnitPixel);
         StringFormat centred;
         centred.SetAlignment(StringAlignmentCenter);
-        g.DrawString(L"Preparing shaders", -1, &title, RectF(0, 420, float(width), 80), &centred, &ink);
+        const bool gameFont = GameFontReady();   // then the words are drawn below, in the game's typeface
+        if (!gameFont) g.DrawString(L"Preparing shaders", -1, &title, RectF(0, 420, float(width), 80), &centred, &ink);
         const float left = 560, top = 530, barWidth = 800, barHeight = 10;
         g.FillRectangle(&trough, left, top, barWidth, barHeight);
         const float part = total ? float((std::min)(done, total)) / float(total) : 0.0f;
         g.FillRectangle(&ink, left, top, barWidth * part, barHeight);
         wchar_t count[64];
         swprintf(count, 64, L"%u of %u", (std::min)(done, total), total);
-        g.DrawString(count, -1, &note, RectF(0, 566, float(width), 50), &centred, &dim);
-        g.DrawString(L"This happens the first time the game starts, and after a graphics driver update.", -1, &note, RectF(0, 640, float(width), 50), &centred, &dim);
+        if (!gameFont) g.DrawString(count, -1, &note, RectF(0, 566, float(width), 50), &centred, &dim);
+        if (!gameFont) g.DrawString(L"This happens the first time the game starts, and after a graphics driver update.", -1, &note, RectF(0, 640, float(width), 50), &centred, &dim);
     }
     BitmapData data;
     Rect all(0, 0, INT(width), INT(height));
@@ -287,6 +312,86 @@ bool DrawProgressScreen(uint32_t done, uint32_t total, std::vector<uint8_t>& rgb
         for (uint32_t x = 0; x < width; x++) { out[x * 4] = source[x * 4 + 2]; out[x * 4 + 1] = source[x * 4 + 1]; out[x * 4 + 2] = source[x * 4]; out[x * 4 + 3] = source[x * 4 + 3]; }
     }
     bitmap.UnlockBits(&data);
+    if (GameFontReady())
+    {
+        wchar_t count[64];
+        swprintf(count, 64, L"%u of %u", (std::min)(done, total), total);
+        GameFontDraw(rgba.data(), int(width), int(height), L"Preparing shaders", width / 2.0f, 470.0f, 1.6f, 0xECE8DE, 255, 1);
+        GameFontDraw(rgba.data(), int(width), int(height), count, width / 2.0f, 596.0f, 1.0f, 0x96928A, 255, 1);
+        GameFontDraw(rgba.data(), int(width), int(height), L"This happens the first time the game starts, and after a graphics driver update.", width / 2.0f, 670.0f, 1.0f, 0x96928A, 255, 1);
+    }
+    return true;
+}
+
+static bool DrawMessageStill(const std::wstring& title, const std::wstring& body, const std::wstring& footer, int progress, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height);
+
+bool DrawMessageScreen(const std::wstring& title, const std::wstring& body, const std::wstring& footer, int progress, float seconds, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height)
+{
+    static std::vector<uint8_t> still;
+    static std::wstring stillKey;
+    static uint32_t stillWidth = 0, stillHeight = 0;
+    const std::wstring key = title + L"\x01" + body + L"\x01" + footer + L"\x01" + std::to_wstring(progress);
+    if (key != stillKey || still.empty())
+    {
+        if (!DrawMessageStill(title, body, footer, progress, still, stillWidth, stillHeight)) return false;
+        stillKey = key;
+    }
+    rgba = still; width = stillWidth; height = stillHeight;
+    DrawWalker(rgba, width, height, seconds);
+    return true;
+}
+
+static bool DrawMessageStill(const std::wstring& title, const std::wstring& body, const std::wstring& footer, int progress, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height)
+{
+    if (!StartGdiplus()) return false;
+    width = kCanvasWidth;
+    height = kCanvasHeight;
+    Bitmap bitmap(INT(width), INT(height), PixelFormat32bppARGB);
+    {
+        Graphics g(&bitmap);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+        g.Clear(Color(255, 0, 0, 0));
+        SolidBrush ink(Color(255, 236, 232, 222)), dim(Color(255, 150, 146, 138)), trough(Color(255, 40, 39, 36));
+        FontFamily family(AvailableFont(L"Segoe UI", L"Arial", L"Tahoma"));
+        Font titleFont(&family, 54, FontStyleRegular, UnitPixel), text(&family, 32, FontStyleRegular, UnitPixel), foot(&family, 34, FontStyleRegular, UnitPixel);
+        StringFormat centred;
+        centred.SetAlignment(StringAlignmentCenter);
+        const bool gameFont = GameFontReady();   // then the words are drawn below, in the game's typeface
+        if (!gameFont) g.DrawString(title.c_str(), -1, &titleFont, RectF(0, 300, float(width), 80), &centred, &ink);
+        if (!gameFont) g.DrawString(body.c_str(), -1, &text, RectF(160, 420, float(width) - 320, 300), &centred, &dim);
+        if (progress >= 0)
+        {
+            const float left = 560, top = 740, barWidth = 800, barHeight = 10;
+            g.FillRectangle(&trough, left, top, barWidth, barHeight);
+            g.FillRectangle(&ink, left, top, barWidth * float((std::min)(progress, 1000)) / 1000.0f, barHeight);
+        }
+        if (!gameFont) g.DrawString(footer.c_str(), -1, &foot, RectF(0, 820, float(width), 60), &centred, &ink);
+    }
+    BitmapData data;
+    Rect all(0, 0, INT(width), INT(height));
+    rgba.resize(size_t(width) * height * 4);
+    if (bitmap.LockBits(&all, ImageLockModeRead, PixelFormat32bppARGB, &data) != Ok) return false;
+    for (uint32_t y = 0; y < height; y++)
+    {
+        const uint8_t* source = static_cast<const uint8_t*>(data.Scan0) + size_t(y) * data.Stride;
+        uint8_t* out = rgba.data() + size_t(y) * width * 4;
+        for (uint32_t x = 0; x < width; x++) { out[x * 4] = source[x * 4 + 2]; out[x * 4 + 1] = source[x * 4 + 1]; out[x * 4 + 2] = source[x * 4]; out[x * 4 + 3] = source[x * 4 + 3]; }   // BGRA -> RGBA
+    }
+    bitmap.UnlockBits(&data);
+    if (GameFontReady())
+    {
+        GameFontDraw(rgba.data(), int(width), int(height), title, width / 2.0f, 350.0f, 1.6f, 0xECE8DE, 255, 1);
+        float row = 452.0f;
+        for (size_t at = 0; at <= body.size();)
+        {
+            const size_t end = body.find(L'\n', at) == std::wstring::npos ? body.size() : body.find(L'\n', at);
+            GameFontDraw(rgba.data(), int(width), int(height), body.substr(at, end - at), width / 2.0f, row, 1.0f, 0x96928A, 255, 1);
+            row += 44.0f;
+            at = end + 1;
+        }
+        GameFontDraw(rgba.data(), int(width), int(height), footer, width / 2.0f, 858.0f, 1.1f, 0xECE8DE, 255, 1);
+    }
     return true;
 }
 

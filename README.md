@@ -10,7 +10,7 @@ contributed here (the recompiled sources contain the game's code).
 
 ## Status
 
-Version 0.7.0. The game has been played through to Ending A on Windows; later endings and the
+Version 0.7.1. The game has been played through to Ending A on Windows; later endings and the
 downloadable content have had little testing, so expect problems. `NOTES.md` is the working journal of the port: what was found, what was
 measured and what is still open. It is long and unedited.
 
@@ -32,6 +32,23 @@ of the game (an extracted folder, or an Xbox 360 disc image), copies it, and bui
 on your PC: it recompiles your `default.xex` and compiles the result into `nier_game.dll` with a
 compiler it downloads for that (llvm-mingw, 191 MB) and removes again. That takes a minute or two
 and needs an internet connection. The zip does the same with `build_game.cmd`; see its README.
+
+## Updating
+
+From version 0.7.1 the game looks for a newer release when it starts (one request to GitHub's list
+of this project's releases) and, when there is one, asks before the title screen: update now, not
+now, or skip that version. A controller is enough to answer. Updating downloads the release's zip,
+checks it against the SHA-256 GitHub gives for it, rebuilds the game's code only if what it is built
+from has changed, and starts the game again. Saves, settings and your copy of the game are not part
+of a release and are not touched. "Check for Updates" on the PC Settings page turns the check off.
+
+On the Steam Deck the offer works the same when the game is started through `deck-launch.sh` (the
+launch options `deck-install.sh` sets up); `bash deck-install.sh --update` in the game's folder does
+it from Desktop Mode, with the game closed.
+
+Version 0.7.0 has no updater. On Windows, run the new Setup and install into the same folder. On
+the Deck, copy the contents of the new zip's folder over the old one and run `bash deck-install.sh`
+there again, keeping the game that is already in it.
 
 ## Requirements
 

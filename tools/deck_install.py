@@ -19,6 +19,8 @@ Nothing here contains the game or its code: both come from your copy.
                   [--toolchain <unpacked llvm-mingw>] [--keep] [--no-steam] [--yes]
   deck_install.py --add-to-steam        only adds the game to the Steam library, as "NieR Gestalt" with
                                         Proton and the launch options set (Steam closes and starts again)
+  deck_install.py --update              updates this install to the latest release (with the game closed;
+                                        the game itself offers the same when it starts: see "updates" below)
 With --game given nothing is asked (for unattended runs); --yes also skips the Steam question.
 The same steps as tools/gamefiles.cpp does on Windows; the compiler options must stay the same
 there, here and in tools/compile_ppc.ps1.
@@ -27,12 +29,14 @@ import argparse
 import concurrent.futures
 import glob
 import hashlib
+import json
 import os
 import shutil
 import struct
 import subprocess
 import sys
 import urllib.request
+import zipfile
 
 XEX_SHA1 = "3cfb27954693457fe1e37d51f15788ba90178d3e"   # the default.xex this port is made for (title id 535107E8)
 TITLE_ID = 0x535107E8
@@ -42,6 +46,7 @@ TOOLCHAIN_URL = "https://github.com/mstorsjo/llvm-mingw/releases/download/202611
 TOOLCHAIN_SHA256 = "e7a15a49a2ea95e9f3d8a9d0cfabe5052a4b10fb4777cc54de5a8c27b64bb701"
 COMPILE_FLAGS = ["-c", "-std=c++20", "-O3", "-march=haswell", "-mtune=generic", "-msse4.1", "-ffp-contract=on", "-fno-strict-aliasing",
                  "-fno-exceptions", "-fno-rtti", "-ffunction-sections", "-fms-volatile", "-w"]
+LINK_FLAGS = ["-shared", "-static", "-Wl,--gc-sections", "-Wl,--no-insert-timestamp"]
 SECTOR = 0x800
 
 
@@ -51,6 +56,25 @@ class Stop(Exception):
 
 def say(text=""):
     print(text, flush=True)
+
+
+STATUS_FILE = None   # an update the game asked for: its progress also goes to this file, which the game shows
+
+
+def report(line):
+    """A line for the game, in the words nier_gamefiles.exe prints on Windows: STATUS <text>,
+    PROGRESS <0 to 1000>, ERROR: <text>, READY."""
+    if STATUS_FILE:
+        with open(STATUS_FILE, "a", encoding="utf-8", newline="\n") as f:
+            f.write(line + "\n")
+
+
+def status(text, at=None, note=""):
+    """A step of the work: to the terminal (with the note) and to the game."""
+    say(text + note + "...")
+    report("STATUS " + text)
+    if at is not None:
+        report("PROGRESS %d" % at)
 
 
 # --- a disc image (XDVDFS, the Xbox 360 game partition) -------------------------------------------
@@ -174,18 +198,30 @@ def check_game(source):
 
 
 class Progress:
-    def __init__(self, what, total):
-        self.what, self.total, self.done, self.shown = what, max(1, total), 0, -1
+    """A count shown as it rises. span: the part of an update's 0 to 1000 this work is, for the game."""
+
+    def __init__(self, what, total, span=None):
+        self.what, self.total, self.done, self.shown, self.span, self.told = what, max(1, total), 0, -1, span, -1
+        self.live = sys.stdout.isatty()   # (not line after line into a log)
+        if not self.live:
+            say(what + "...")
 
     def add(self, amount):
         self.done += amount
         percent = min(100, self.done * 100 // self.total)
         if percent != self.shown:
             self.shown = percent
-            print("\r%s: %3d%%" % (self.what, percent), end="", flush=True)
+            if self.live:
+                print("\r%s: %3d%%" % (self.what, percent), end="", flush=True)
+        if self.span and self.span[0] is not None:
+            at = int(self.span[0] + (self.span[1] - self.span[0]) * min(1.0, self.done / self.total))
+            if at != self.told:
+                self.told = at
+                report("PROGRESS %d" % at)
 
     def end(self):
-        print("\r%s: done   " % self.what, flush=True)
+        if self.live:
+            print("\r%s: done   " % self.what, flush=True)
 
 
 def copy_game(source, root):
@@ -349,8 +385,12 @@ def run_windows(proton, steam_root, prefix, program, arguments, directory, log):
     with open(log, "ab") as out:
         out.write(("== %s %s\n" % (program, " ".join(arguments))).encode())
         out.flush()
-        return subprocess.run([sys.executable, os.path.join(proton, "proton"), "run", program] + arguments,
-                              cwd=directory, env=environment, stdout=out, stderr=subprocess.STDOUT).returncode
+        try:   # (seconds of work; the limit is for a tool that hangs, so that nothing waits on it for ever)
+            return subprocess.run([sys.executable, os.path.join(proton, "proton"), "run", program] + arguments,
+                                  cwd=directory, env=environment, stdout=out, stderr=subprocess.STDOUT, timeout=600).returncode
+        except subprocess.TimeoutExpired:
+            out.write(b"== stopped: not done after ten minutes\n")
+            return -1
 
 
 # --- the game's code ------------------------------------------------------------------------------
@@ -362,7 +402,7 @@ def sha256_of(path):
     return digest.hexdigest()
 
 
-def toolchain(work, given):
+def toolchain(work, given, span=None):
     """The folder of an unpacked llvm-mingw: the one given, or one downloaded now."""
     compiler = os.path.join("bin", "x86_64-w64-mingw32-clang++")
     if given:
@@ -376,8 +416,9 @@ def toolchain(work, given):
     os.makedirs(folder, exist_ok=True)
     archive = os.path.join(folder, "llvm-mingw.tar.xz")
     if not os.path.isfile(archive) or sha256_of(archive) != TOOLCHAIN_SHA256:
+        report("STATUS Downloading the compiler (llvm-mingw, 84 MB)")
         with urllib.request.urlopen(TOOLCHAIN_URL) as response, open(archive, "wb") as out:
-            progress = Progress("Downloading the compiler (llvm-mingw, 84 MB)", int(response.headers.get("Content-Length") or 84000000))
+            progress = Progress("Downloading the compiler (llvm-mingw, 84 MB)", int(response.headers.get("Content-Length") or 84000000), span)
             for data in iter(lambda: response.read(1 << 18), b""):
                 out.write(data)
                 progress.add(len(data))
@@ -385,7 +426,7 @@ def toolchain(work, given):
         if sha256_of(archive) != TOOLCHAIN_SHA256:
             os.remove(archive)
             raise Stop("the downloaded compiler is not the expected file (its checksum differs); it was deleted")
-    say("Unpacking the compiler...")
+    status("Unpacking the compiler")
     if subprocess.run(["tar", "-xJf", archive, "-C", folder]).returncode != 0 or not os.path.isfile(os.path.join(unpacked, compiler)):
         raise Stop("the compiler could not be unpacked")
     open(os.path.join(folder, "unpacked"), "w").close()
@@ -393,7 +434,13 @@ def toolchain(work, given):
     return unpacked
 
 
-def build_game(root, proton, steam_root, given_toolchain, keep):
+def build_game(root, proton, steam_root, given_toolchain, keep, span=None, xex_alone=False):
+    """Builds recomp/build/nier_game.dll in root from root/Nier/default.xex. span: the part of an
+    update's 0 to 1000 this is, for the game. xex_alone: only default.xex is there (an update builds
+    in the unpacked package, beside a copy of the installed game's default.xex)."""
+    def at(part):
+        return None if span is None else int(span[0] + (span[1] - span[0]) * part)
+
     work = os.path.join(root, "recomp", "gamebuild")
     config = os.path.join(root, "recomp", "config")
     out = os.path.join(root, "recomp", "out")
@@ -406,7 +453,12 @@ def build_game(root, proton, steam_root, given_toolchain, keep):
     xex = find_insensitive(os.path.join(root, "Nier"), "default.xex")
     if not xex:
         raise Stop("the game is not installed yet (Nier/default.xex)")
-    check_game(os.path.join(root, "Nier"))
+    if xex_alone:
+        with open(xex, "rb") as f:
+            if hashlib.sha1(f.read()).hexdigest() != XEX_SHA1:
+                raise Stop("the installed game's default.xex is not the one this port is made for")
+    else:
+        check_game(os.path.join(root, "Nier"))
     # The recompiler's configuration names the game as ../../Nier/default.xex: on a file system that
     # tells upper case from lower, the copy has to be called just that.
     if os.path.basename(xex) != "default.xex":
@@ -414,12 +466,12 @@ def build_game(root, proton, steam_root, given_toolchain, keep):
     if os.path.exists(log):
         os.remove(log)
 
-    compiler_folder = toolchain(work, given_toolchain)
+    compiler_folder = toolchain(work, given_toolchain, (at(0.0), at(0.12)))
     prefix = os.path.join(work, "prefix")
 
     # 1. Jump tables and function bounds, read from default.xex; then the recompiler's configuration
     #    (what tools/make_config.ps1 does for a developer).
-    say("Reading the game's code (the first start of Proton takes a minute)...")
+    status("Reading the game's code", at(0.12), " (the first start of Proton takes a minute)")
     if run_windows(proton, steam_root, prefix, os.path.join("..", "gamebuild", "jumptables.exe"),
                    ["../../Nier/default.xex", "nier_switch_tables.toml", "nier_functions.snippet.toml"], config, log) != 0 \
             or not os.path.isfile(os.path.join(config, "nier_switch_tables.toml")):
@@ -443,7 +495,7 @@ def build_game(root, proton, steam_root, given_toolchain, keep):
             toml.write(line + "\n")
 
     # 2. PowerPC to C++.
-    say("Recompiling the game's code...")
+    status("Recompiling the game's code", at(0.2))
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     if run_windows(proton, steam_root, prefix, os.path.join("..", "gamebuild", "XenonRecomp.exe"),
@@ -461,8 +513,17 @@ def build_game(root, proton, steam_root, given_toolchain, keep):
         memory_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1 << 30)
     except (ValueError, OSError):
         memory_gb = 8
+    try:   # what is free now: during an update the game is running too
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    memory_gb = min(memory_gb, int(line.split()[1]) / (1 << 20) + 1)
+    except (OSError, ValueError, IndexError):
+        pass
     jobs = max(1, min(os.cpu_count() or 4, int(memory_gb / 2)))
-    progress = Progress("Compiling the game's code (%d files, %d at a time)" % (len(sources), jobs), len(sources))
+    what = "Compiling the game's code (%d files, %d at a time)" % (len(sources), jobs)
+    report("STATUS " + what)
+    progress = Progress(what, len(sources), (at(0.3), at(0.97)))
 
     def compile_one(source):
         target_object = os.path.join(objects, os.path.basename(source) + ".o")
@@ -481,15 +542,18 @@ def build_game(root, proton, steam_root, given_toolchain, keep):
     progress.end()
 
     # 4. Link.
-    say("Linking nier_game.dll...")
+    status("Linking nier_game.dll", at(0.97))
     fresh = os.path.join(objects, "nier_game.dll")
-    result = subprocess.run([compiler, "-shared", "-static", "-Wl,--gc-sections", "-Wl,--no-insert-timestamp", "-o", fresh] + made, capture_output=True)
+    result = subprocess.run([compiler] + LINK_FLAGS + ["-o", fresh] + made, capture_output=True)
     if result.returncode != 0 or not os.path.isfile(fresh):
         with open(log, "ab") as f:
             f.write(result.stdout + result.stderr)
         raise Stop("linking nier_game.dll failed (see recomp/gamebuild/build.log)")
     os.makedirs(os.path.dirname(target), exist_ok=True)
     os.replace(fresh, target)
+    # What it was built from, for the next update to compare with (build_stamp).
+    with open(os.path.join(os.path.dirname(target), "nier_game.stamp"), "w") as f:
+        f.write(build_stamp(root) + "\n")
 
     # 5. What was made on the way holds the game's code as text and is not needed again.
     if not keep:
@@ -501,6 +565,367 @@ def build_game(root, proton, steam_root, given_toolchain, keep):
             except OSError:
                 pass
     say("The game's code is built: recomp/build/nier_game.dll (sha256 %s)" % sha256_of(target))
+
+
+# --- updates --------------------------------------------------------------------------------------
+# What nier_gamefiles.exe "update" and "finish-update" do on Windows (tools/gamefiles.cpp), for an
+# install made by this script. Two ways in:
+#
+#   --update             by hand, with the game closed: asks GitHub for the latest release and, when
+#                        it is newer than this install, does all of the steps below.
+#   --update-requested   run by deck-launch.sh when the game, asked by the player, has written
+#                        update/request.txt (version, address, SHA-256, size, the game's process id).
+#                        Progress goes to update/status.txt in the words the game shows.
+#
+# The steps: the INSTALLED script downloads the release's zip, checks it against the SHA-256 the
+# release list gave and unpacks it to update/new. That is all it does, and it must stay as it is:
+# the rest is done by the NEW version's own copy of this script, run from update/new:
+#
+#   --finish-update <install folder>   builds the game's code in update/new when what it is built
+#                        from has changed (build_stamp), puts the shader compiler beside nier.exe,
+#                        writes update/ready.txt and says READY: the game then closes.
+#   --apply-update <install folder>    run by deck-launch.sh once the game has gone (or by --update):
+#                        moves the new files over the installed ones, putting the old ones back if
+#                        any of it fails. deck-launch.sh then starts the game again.
+#
+# Nothing but the package's own files is touched: the game, saves and settings are not in a package.
+FEED = "https://api.github.com/repos/techman771/nier-recomp/releases/latest"
+AGENT = "NieR-Gestalt-Recompiled-updater"
+
+
+def plain_environment():
+    """Leaves this process, and so all it starts, only the surroundings of an ordinary login.
+    An update the game asked for is started by deck-launch.sh inside what Steam sets up for the
+    GAME: gamescope's and the overlay's Vulkan layers, Mesa's caches for the game, the game's ids.
+    The recompiler's tools, started with Proton in that, never got going (the first one sat
+    waiting for ever, on the Deck in Gaming Mode); in a plain environment they take seconds, also
+    while the game runs. Nothing of Wine's can open a window over the game either: no display is
+    named."""
+    kept = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "SHELL", "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+    for name in list(os.environ):
+        if name not in kept and not name.startswith("NIER_"):
+            del os.environ[name]
+
+
+def version_number(text):
+    """ "0.7.1" or "v0.7.1" as a number to compare; 0 when it is not a version."""
+    parts = text.strip().lstrip("vV").split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts) or int(parts[1]) > 999 or int(parts[2]) > 999:
+        return 0
+    return int(parts[0]) * 1000000 + int(parts[1]) * 1000 + int(parts[2])
+
+
+def first_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.readline().strip()
+    except OSError:
+        return ""
+
+
+def build_stamp(root):
+    """What a nier_game.dll is built from, as one word: the tools and sources of the package in root,
+    the compiler and its options. Kept beside the DLL (nier_game.stamp); an update whose word is the
+    same leaves the DLL as it is and needs no compiler."""
+    parts = [TOOLCHAIN_NAME, " ".join(COMPILE_FLAGS + LINK_FLAGS), XEX_SHA1]
+    for name in ("recomp/gamebuild/gamelink_dll.cpp", "recomp/gamebuild/XenonRecomp.exe", "recomp/gamebuild/jumptables.exe",
+                 "recomp/gamebuild/include/ppc_context.h", "recomp/config/nier.base.toml", "recomp/config/nier_functions.manual.toml",
+                 "recomp/config/nier_hooks.toml"):
+        try:
+            parts.append(sha256_of(os.path.join(root, *name.split("/"))))
+        except OSError:
+            parts.append("")
+    return hashlib.sha1("|".join(parts).encode()).hexdigest()
+
+
+def latest_release():
+    """The newest release: its version, the address of its zip, the zip's SHA-256 and its size.
+    NIER_UPDATE_FEED=<file> reads the answer from a file instead (tests), as the game does."""
+    feed = os.environ.get("NIER_UPDATE_FEED")
+    try:
+        if feed:
+            with open(feed, "rb") as f:
+                text = f.read()
+        else:
+            request = urllib.request.Request(FEED, headers={"Accept": "application/vnd.github+json", "User-Agent": AGENT})
+            with urllib.request.urlopen(request, timeout=15) as response:
+                text = response.read()
+        data = json.loads(text)
+    except (OSError, ValueError):
+        raise Stop("the check for a newer version got no answer; check the internet connection")
+    version = str(data.get("tag_name") or "").lstrip("vV")
+    if not version_number(version):
+        raise Stop("the answer to the check for a newer version was not understood")
+    for asset in data.get("assets") or []:
+        if asset.get("name") == "NieR-Gestalt-Recompiled-%s.zip" % version:
+            digest = str(asset.get("digest") or "")
+            digest = digest[7:] if digest.startswith("sha256:") else digest
+            address = str(asset.get("browser_download_url") or "")
+            if address and len(digest) == 64:
+                return version, address, digest.lower(), int(asset.get("size") or 0)
+    raise Stop("release %s has no package this script can take" % version)
+
+
+def fetch(address, target, span):
+    """A file from the web (https) or, for tests, from this machine."""
+    if address.startswith("http://"):
+        raise Stop("the update's address is not a secure one")
+    if not address.startswith("https://"):
+        try:
+            shutil.copyfile(address, target)
+        except OSError:
+            raise Stop("the update package was not found at " + address)
+        return
+    try:
+        request = urllib.request.Request(address, headers={"User-Agent": AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response, open(target, "wb") as out:
+            length = int(response.headers.get("Content-Length") or 0)
+            progress = Progress("Downloading the update", length or 50000000, span)
+            done = 0
+            for data in iter(lambda: response.read(1 << 18), b""):
+                out.write(data)
+                done += len(data)
+                progress.add(len(data))
+            progress.end()
+            if length and done != length:
+                raise Stop("the download was cut short")
+    except OSError as error:
+        raise Stop("the download did not finish (%s); check the internet connection" % (getattr(error, "reason", None) or error))
+
+
+def unpack(package, staging):
+    """The release's zip into staging, without the one folder everything in it is in."""
+    try:
+        with zipfile.ZipFile(package) as archive:
+            for member in archive.infolist():
+                parts = member.filename.split("/")[1:]
+                if member.is_dir() or not parts:
+                    continue
+                if any(part in ("", ".", "..") or "\\" in part or ":" in part for part in parts):
+                    raise Stop("the update package holds a file name that is not allowed (%s)" % member.filename)
+                target = os.path.join(staging, *parts)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with archive.open(member) as source, open(target, "wb") as out:
+                    shutil.copyfileobj(source, out, 1 << 20)
+    except (OSError, zipfile.BadZipFile) as error:
+        raise Stop("the update could not be unpacked (%s)" % error)
+    for needed in ("deck_install.py", os.path.join("recomp", "build", "nier.exe")):
+        if not os.path.isfile(os.path.join(staging, needed)):
+            raise Stop("the update package is not one this script can take (%s is not in it)" % needed)
+
+
+def download_update(root, address, sha256):
+    """The first half, the installed version's: the package checked and unpacked in update/new."""
+    folder = os.path.join(root, "update")
+    staging, package = os.path.join(folder, "new"), os.path.join(folder, "package.zip")
+    shutil.rmtree(staging, ignore_errors=True)
+    os.makedirs(staging)
+    for left in ("ready.txt", "applied.txt"):
+        if os.path.exists(os.path.join(folder, left)):
+            os.remove(os.path.join(folder, left))
+    status("Downloading the update", 0)
+    fetch(address, package, (0, 250))
+    if sha256_of(package) != sha256.lower():
+        os.remove(package)
+        raise Stop("the downloaded update is not the file the release names (its checksum differs); it was deleted")
+    status("Unpacking the update", 250)
+    unpack(package, staging)
+    os.remove(package)
+    report("PROGRESS 300")
+    return staging
+
+
+def run_new_version(root, step, arguments):
+    """The new version's own script, from update/new, for one of its two steps."""
+    command = [sys.executable, os.path.join(root, "update", "new", "deck_install.py"), step, root]
+    if STATUS_FILE:
+        command += ["--status", STATUS_FILE]
+    if arguments.proton:
+        command += ["--proton", arguments.proton]
+    if arguments.toolchain:
+        command += ["--toolchain", arguments.toolchain]
+    return subprocess.run(command).returncode
+
+
+def finish_update(staging, root, arguments):
+    """The second half, the new version's: staging (this script's own folder) made ready to take root's place."""
+    if not os.path.isfile(os.path.join(staging, "recomp", "build", "nier.exe")) or os.path.realpath(staging) == os.path.realpath(root):
+        raise Stop("the unpacked update was not found")
+    asked_by_game = bool(STATUS_FILE)
+    if asked_by_game:
+        plain_environment()
+    installed_dll = os.path.join(root, "recomp", "build", "nier_game.dll")
+    if build_stamp(staging) != first_line(os.path.join(root, "recomp", "build", "nier_game.stamp")) or not os.path.isfile(installed_dll):
+        # Built here, in the unpacked package, from the installed game's default.xex.
+        xex = find_insensitive(os.path.join(root, "Nier"), "default.xex")
+        if not xex:
+            raise Stop("the installed game's default.xex could not be read")
+        os.makedirs(os.path.join(staging, "Nier"), exist_ok=True)
+        copied = os.path.join(staging, "Nier", "default.xex")
+        shutil.copyfile(xex, copied)
+        try:
+            proton, steam_root = find_proton(arguments.proton)
+            build_game(staging, proton, steam_root, arguments.toolchain, False, span=(300, 950), xex_alone=True)
+        finally:
+            os.remove(copied)
+    else:
+        status("The game's code has not changed", 950)
+    shader_compiler = os.path.join(staging, "recomp", "build", "proton", "d3dcompiler_47.dll")
+    if os.path.isfile(shader_compiler):
+        shutil.copy2(shader_compiler, os.path.join(staging, "recomp", "build", "d3dcompiler_47.dll"))
+    if os.path.isfile(os.path.join(staging, "deck-launch.sh")):
+        os.chmod(os.path.join(staging, "deck-launch.sh"), 0o755)
+    report("PROGRESS 950")
+    # The game takes its request back when it has given up waiting: then nothing is to be put in place.
+    if asked_by_game and not os.path.isfile(os.path.join(root, "update", "request.txt")):
+        shutil.rmtree(staging, ignore_errors=True)
+        raise Stop("the game no longer asks for this update")
+    with open(os.path.join(root, "update", "ready.txt"), "w") as f:
+        f.write(first_line(os.path.join(staging, "VERSION")) + "\n")
+    report("READY")
+
+
+def apply_update(staging, root):
+    """The new files in, the old ones aside until all are in. The game must have closed."""
+    folder = os.path.join(root, "update")
+    log_path = os.path.join(root, "recomp", "update.log")
+
+    def log(text):   # to recomp/update.log; deck-launch.sh sends what this script prints there too
+        if sys.stdout.isatty():
+            say(text)
+        try:
+            with open(log_path, "a") as f:
+                f.write("== " + text + "\n")
+        except OSError:
+            pass
+
+    if not os.path.isfile(os.path.join(folder, "ready.txt")) or os.path.realpath(staging) != os.path.realpath(os.path.join(folder, "new")):
+        raise Stop("there is no update ready to be put in place")
+    moved, failed = [], None
+    try:
+        for directory, _, names in os.walk(staging):
+            for name in names:
+                source = os.path.join(directory, name)
+                target = os.path.join(root, os.path.relpath(source, staging))
+                aside = target + ".old-update"
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                had_old = os.path.lexists(target)
+                failed = target
+                if had_old:
+                    os.replace(target, aside)
+                try:
+                    os.replace(source, target)
+                except OSError:
+                    if had_old:
+                        os.replace(aside, target)
+                    raise
+                moved.append((target, aside, had_old))
+        failed = None
+    except OSError as error:
+        for target, aside, had_old in reversed(moved):
+            try:
+                os.remove(target)
+                if had_old:
+                    os.replace(aside, target)
+            except OSError:
+                pass
+        log("could not replace %s (%s); the installed version was put back" % (failed, error))
+    else:
+        for target, aside, had_old in moved:
+            if had_old:
+                try:
+                    os.remove(aside)
+                except OSError:
+                    pass
+        log("%d files put in place" % len(moved))
+    shutil.rmtree(staging, ignore_errors=True)
+    for left in ("ready.txt", "request.txt", "status.txt", "updater.pid", "package.zip"):
+        try:
+            os.remove(os.path.join(folder, left))
+        except OSError:
+            pass
+    # The game's next start reads this as "started after an update" and makes no offer then.
+    with open(os.path.join(folder, "applied.txt"), "w") as f:
+        f.write("failed\n" if failed else "applied\n")
+    return 1 if failed else 0
+
+
+def game_is_running(root):
+    """Whether a nier.exe from this folder is running (under Proton its command line names it)."""
+    wanted = os.path.join(os.path.basename(root), "recomp", "build", "nier.exe").replace("\\", "/").lower()
+    for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if entry.isdigit():
+            try:
+                with open("/proc/%s/cmdline" % entry, "rb") as f:
+                    if wanted in f.read().decode("utf-8", "replace").replace("\\", "/").lower():
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def update_requested(root, arguments):
+    """The game asked: update/request.txt says what to take; update/status.txt is what the game shows."""
+    global STATUS_FILE
+    folder = os.path.join(root, "update")
+    try:
+        with open(os.path.join(folder, "request.txt"), encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f.read().splitlines()]
+    except OSError:
+        lines = []
+    STATUS_FILE = os.path.join(folder, "status.txt")
+    plain_environment()
+    # A group of its own, so that deck-launch.sh can stop all of it if the game is closed meanwhile.
+    try:
+        os.setsid()
+    except (OSError, AttributeError):
+        pass
+    with open(os.path.join(folder, "updater.pid"), "w") as f:
+        f.write("%d\n" % os.getpid())
+    try:
+        if len(lines) < 3 or not version_number(lines[0]) or len(lines[2]) != 64:
+            raise Stop("the game's request for an update was not understood")
+        say("== update to version %s asked for by the game" % lines[0])
+        download_update(root, lines[1], lines[2])
+        if run_new_version(root, "--finish-update", arguments) != 0:
+            raise Stop("the update stopped before it was done (see recomp/update.log)")
+        return 0
+    except Stop as stop:
+        say("Stopped: %s." % stop)
+        # (The new version's script reports its own stop; one line of it is enough for the game.)
+        try:
+            with open(STATUS_FILE, encoding="utf-8", errors="replace") as f:
+                told = any(line.startswith(("ERROR: ", "READY")) for line in f.read().splitlines())
+        except OSError:
+            told = False
+        if not told:
+            report("ERROR: %s" % stop)
+        shutil.rmtree(os.path.join(folder, "new"), ignore_errors=True)
+        return 1
+    finally:
+        try:
+            os.remove(os.path.join(folder, "updater.pid"))
+        except OSError:
+            pass
+
+
+def update_by_hand(root, arguments):
+    if game_is_running(root):
+        raise Stop("the game is running: close it first (or update from the game itself when it offers to)")
+    installed = first_line(os.path.join(root, "VERSION"))
+    version, address, sha256, size = latest_release()
+    say("This install: %s. The latest release: %s." % ("version " + installed if installed else "a version from before 0.7.1", version))
+    if installed and version_number(installed) >= version_number(version) and not arguments.yes:
+        say("Nothing to do. (--update --yes installs the latest release again.)")
+        return 0
+    download_update(root, address, sha256)
+    if run_new_version(root, "--finish-update", arguments) != 0:
+        shutil.rmtree(os.path.join(root, "update", "new"), ignore_errors=True)
+        return 1
+    if run_new_version(root, "--apply-update", arguments) != 0:
+        raise Stop("the new files could not be put in place; the installed version was put back (see recomp/update.log)")
+    say("\nUpdated to version %s. Start the game from Steam as before." % version)
+    return 0
 
 
 # --- Steam ----------------------------------------------------------------------------------------
@@ -791,12 +1216,28 @@ def main():
     parser.add_argument("--no-steam", action="store_true")
     parser.add_argument("--add-to-steam", action="store_true", help="only add the game to the Steam library")
     parser.add_argument("--yes", action="store_true", help="ask nothing")
+    parser.add_argument("--update", action="store_true", help="update this install to the latest release")
+    parser.add_argument("--update-requested", action="store_true", help=argparse.SUPPRESS)   # deck-launch.sh, for the game
+    parser.add_argument("--finish-update", metavar="INSTALL", help=argparse.SUPPRESS)        # the new version's steps
+    parser.add_argument("--apply-update", metavar="INSTALL", help=argparse.SUPPRESS)
+    parser.add_argument("--status", help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     root = os.path.dirname(os.path.abspath(__file__))
     unattended = bool(arguments.game) or arguments.yes
+    global STATUS_FILE
+    STATUS_FILE = arguments.status
     try:
+        if arguments.update_requested:
+            return update_requested(root, arguments)
+        if arguments.finish_update:
+            finish_update(root, os.path.abspath(arguments.finish_update), arguments)
+            return 0
+        if arguments.apply_update:
+            return apply_update(root, os.path.abspath(arguments.apply_update))
         if not os.path.isfile(os.path.join(root, "recomp", "build", "nier.exe")):
             raise Stop("run this from the unzipped release folder (recomp/build/nier.exe was not found beside it)")
+        if arguments.update:
+            return update_by_hand(root, arguments)
         if arguments.add_to_steam:
             proton, steam_root = find_proton(arguments.proton)
             added, by_hand = add_to_steam(root, proton, steam_root)
@@ -856,6 +1297,7 @@ def main():
         return 0
     except Stop as stop:
         say("\nStopped: %s." % stop)
+        report("ERROR: %s" % stop)
         return 1
     except KeyboardInterrupt:
         say("\nStopped.")

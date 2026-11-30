@@ -11,6 +11,7 @@
 /recomp/config/nier_switch_tables.toml
 /recomp/config/nier_functions.snippet.toml
 /recomp/runtime/stubs.gen.cpp
+/recomp/runtime/version.gen.h
 /recomp/runtime/gamelink.gen.cpp
 /recomp/gamedll/
 

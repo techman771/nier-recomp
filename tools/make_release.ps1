@@ -15,10 +15,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'the version is three numbers, like 0.7.0' }
+# The game knows its own version from the VERSION file (compile_ppc.ps1) and compares it with the
+# latest release's: a release must be the version the game says it is.
+$declared = (Get-Content (Join-Path $root 'VERSION') -TotalCount 1).Trim()
+if (-not $Test -and $declared -ne $Version) { throw "VERSION says $declared, not ${Version}: change the file (and commit it) first" }
 if (Get-Process nier -ErrorAction SilentlyContinue) { throw 'the game is running' }
 if (-not $Iscc) { $Iscc = "$root\tools\InnoSetup\ISCC.exe" }
 if (-not (Test-Path $Iscc)) { throw "Inno Setup's ISCC.exe was not found at $Iscc" }
-$inputs = 'tools/gamefiles.cpp', 'tools/installer.iss', 'tools/release_readme.txt', 'tools/make_release.ps1', 'tools/gen_gamelink.py', 'tools/compile_ppc.ps1', 'tools/get_dlss.ps1', 'tools/get_dlss.cmd', 'tools/deck_install.py', 'tools/deck-install.sh', 'tools/deck-launch.sh', 'recomp/config', 'LICENSE'
+$inputs = 'tools/gamefiles.cpp', 'tools/installer.iss', 'tools/release_readme.txt', 'tools/make_release.ps1', 'tools/gen_gamelink.py', 'tools/compile_ppc.ps1', 'tools/get_dlss.ps1', 'tools/get_dlss.cmd', 'tools/deck_install.py', 'tools/deck-install.sh', 'tools/deck-launch.sh', 'recomp/config', 'LICENSE', 'VERSION'
 if (-not $Test -and (git status --porcelain -- $inputs)) { throw "uncommitted changes in the release's own files: commit them first, or use -Test" }
 $hash = (git rev-parse --short HEAD).Trim()
 $name = "NieR-Gestalt-Recompiled-$Version"
@@ -29,7 +33,7 @@ try {
     . tools\devshell.ps1 2>$null | Out-Null
     & tools\compile_ppc.ps1 | Select-Object -Last 1
     if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
-    clang-cl /nologo /O2 /MT /EHsc /std:c++20 /D_CRT_SECURE_NO_WARNINGS tools\gamefiles.cpp /Fe:tools\build\nier_gamefiles.exe /Fo:tools\build\gamefiles.obj /link bcrypt.lib
+    clang-cl /nologo /O2 /MT /EHsc /std:c++20 /D_CRT_SECURE_NO_WARNINGS tools\gamefiles.cpp /Fe:tools\build\nier_gamefiles.exe /Fo:tools\build\gamefiles.obj /link bcrypt.lib winhttp.lib
     if ($LASTEXITCODE -ne 0) { throw 'building nier_gamefiles.exe failed' }
     $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$root\recomp\build\nier.exe"))
     if (-not $Test) {
@@ -84,6 +88,7 @@ try {
     Copy-Item $redist "$stage\recomp\build\proton\"
     Copy-Item tools\build\nier_gamefiles.exe "$stage\"
     Copy-Item LICENSE "$stage\LICENSE.txt"
+    Set-Content "$stage\VERSION" -Encoding ascii -Value $Version   # for deck_install.py --update: which version an install is
     Copy-Item tools\SDL3\LICENSE.txt "$stage\licences\SDL3.txt"
     Copy-Item tools\FidelityFX\fsr1\license.txt "$stage\licences\AMD-FidelityFX.txt"
     Copy-Item tools\XenonRecomp\LICENSE.md "$stage\licences\XenonRecomp.txt"

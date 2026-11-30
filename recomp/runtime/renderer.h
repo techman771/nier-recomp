@@ -285,4 +285,10 @@ void RendererPrewarmPipeline(const std::shared_ptr<GuestShader>& vs, const std::
 void RendererPrewarmProgress(uint32_t& done, uint32_t& total);   // shaders compiled and pipelines created, of those asked for
 void RendererPrewarmBoost(bool on);                              // extra workers while the game waits (PrewarmWait)
 // The "Preparing shaders" picture (osk.cpp): 1920x1080 RGBA for RendererSetOverlay.
-bool DrawProgressScreen(uint32_t done, uint32_t total, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height);
+// `seconds`: how long the screen has been up, for Yonah's walk in the corner (the game's own loading
+// animation; -1: without her). The rest of the picture is kept from one call to the next, so that
+// her steps cost little.
+bool DrawProgressScreen(uint32_t done, uint32_t total, float seconds, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height);
+// A full-screen message (osk.cpp), for RendererSetOverlay: a title, lines of text, a line at the foot
+// (the choices), and a progress bar when progress is 0 to 1000 (-1: none).
+bool DrawMessageScreen(const std::wstring& title, const std::wstring& body, const std::wstring& footer, int progress, float seconds, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height);

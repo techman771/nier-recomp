@@ -264,10 +264,25 @@ void PrewarmWait()
         // Nothing is shown for the first 0.7 s: warm caches are done by then.
         if (now - begin > 700 || showFor)
         {
-            if (done != shownDone)
             {
+                // Drawn on every pass: Yonah walks in the corner, as on the game's loading screens.
                 uint32_t width = 0, height = 0;
-                if (DrawProgressScreen(done, total, rgba, width, height)) RendererSetOverlay(rgba.data(), width, height);
+                if (DrawProgressScreen(done, total, float(now - begin) / 1000.0f, rgba, width, height))
+                {
+                    RendererSetOverlay(rgba.data(), width, height);
+                    // NIER_SCREEN_DUMP=<file> (tests): the screen as a PPM picture, each one over the last
+                    // (when the count changes, and ten times a second for the walk).
+                    char dump[MAX_PATH];
+                    static ULONGLONG dumpedAt = 0;
+                    if ((done != shownDone || now - dumpedAt >= 100) && GetEnvironmentVariableA("NIER_SCREEN_DUMP", dump, sizeof(dump)) > 0)
+                        if (FILE* file = fopen(dump, "wb"))
+                        {
+                            dumpedAt = now;
+                            fprintf(file, "P6\n%u %u\n255\n", width, height);
+                            for (size_t i = 0; i < size_t(width) * height; i++) fwrite(&rgba[i * 4], 1, 3, file);
+                            fclose(file);
+                        }
+                }
                 shownDone = done;
                 shown = true;
             }

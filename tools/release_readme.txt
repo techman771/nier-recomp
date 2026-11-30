@@ -51,6 +51,18 @@ Steam Deck (use the zip, not Setup)
   Settings that held 60 fps on an LCD Deck: 60 Hz, Frame Rate 60, Output
   Resolution 720p, Upscaling FSR 3.1 Native, Shadows High.
 
+Updates
+  When the game starts it looks for a newer release (one request to GitHub's
+  list of this project's releases) and, if there is one, asks before the title
+  screen: update now, not now, or skip that version. A controller is enough to
+  answer. Updating downloads the new release, checks it, rebuilds the game's
+  code only if it has to, and starts the game again. Your saves, your settings
+  and your copy of the game are kept. "Check for Updates" under PC Settings
+  turns the check off.
+  Steam Deck: the same, when the game is started with deck-launch.sh. Or, in
+  Desktop Mode with the game closed, in the game's folder:
+        bash deck-install.sh --update
+
 Downloadable content ("The World of Recycled Vessel" / "15 Nightmares")
   Setup can add it from a folder. By hand: put the content package, as an
   Xbox 360 stores it, into dlc\535107E8\00000002\ - or, if you have it already

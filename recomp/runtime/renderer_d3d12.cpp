@@ -32,6 +32,8 @@
 #include <vector>
 #include "guest.h"
 #include "renderer.h"
+#include "glyphs.h"
+#include "version.gen.h"
 #include "settings.h"
 #include "dlss.h"
 #include <xxHash/xxhash.h>   // shader cache keys
@@ -4203,6 +4205,55 @@ float2 PSMain(float4 position : SV_Position) : SV_Target
         gList->DrawInstanced(3, 1, 0, 0);
     }
 
+    // The port's version in the bottom right corner of the picture while the title screen is up
+    // (glyphs.cpp says when), in the lettering of the title's own entries.
+    void DrawTitleVersion()
+    {
+        if (!TitleScreenShowing()) return;
+        static std::shared_ptr<DecodedTexture> label;
+        static bool tried = false;
+        if (!tried)
+        {
+            tried = true;
+            auto made = std::make_shared<DecodedTexture>();
+            if (DrawVersionLabel("Version " NIER_VERSION, made->data, made->width, made->height))
+            {
+                made->key = 0xFFFFFFFFFFFF0E51ull;
+                made->contentHash = 1;
+                made->rowPitch = made->width * 4;
+                made->subresources.push_back({ 0, made->width * 4, made->height });
+                label = made;
+            }
+        }
+        if (!label || gDrawSrvUsed + kTextureSlots > kDrawDescriptors) return;
+        ID3D12Resource* texture = GetDecoded(*label);
+        if (!texture) return;
+        const UINT slot = gDrawSrvUsed;
+        gDrawSrvUsed += kTextureSlots;
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu = gDrawSrvHeap->GetCPUDescriptorHandleForHeapStart();
+        cpu.ptr += SIZE_T(slot) * gSrvStep;
+        D3D12_GPU_DESCRIPTOR_HANDLE gpu = gDrawSrvHeap->GetGPUDescriptorHandleForHeapStart();
+        gpu.ptr += UINT64(slot) * gSrvStep;
+        D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+        view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        view.Texture2D.MipLevels = 1;
+        gDevice->CreateShaderResourceView(texture, &view, cpu);
+        float w = float(gWidth), h = float(gHeight);
+        if (w / h > 16.0f / 9.0f) w = h * 16.0f / 9.0f; else h = w * 9.0f / 16.0f;
+        const float labelHeight = h * 0.035f, labelWidth = labelHeight * float(label->width) / float(label->height), margin = h * 0.02f;
+        D3D12_VIEWPORT viewport{ (gWidth - w) * 0.5f + w - margin - labelWidth, (gHeight - h) * 0.5f + h - margin - labelHeight, labelWidth, labelHeight, 0.0f, 1.0f };
+        D3D12_RECT scissor{ 0, 0, LONG(gWidth), LONG(gHeight) };
+        gList->RSSetViewports(1, &viewport);
+        gList->RSSetScissorRects(1, &scissor);
+        BindDrawRoot();
+        gList->SetPipelineState(gOverlayPipeline.Get());
+        gList->SetGraphicsRootDescriptorTable(3, gpu);
+        gList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        gList->DrawInstanced(3, 1, 0, 0);
+    }
+
     void CALLBACK DebugMessage(D3D12_MESSAGE_CATEGORY, D3D12_MESSAGE_SEVERITY severity, D3D12_MESSAGE_ID id, LPCSTR description, void*)
     {
         static std::atomic<int> logged{ 0 };
@@ -4595,6 +4646,7 @@ float2 PSMain(float4 position : SV_Position) : SV_Target
         if (guest && (shownSurface || guest->scanoutBase)) BlitScanout(shownSurface && gResolved.count(shownSurface) ? shownSurface : guest->scanoutBase);
         if (guest) DrawOverlay();
         if (guest) DrawFpsCounter();
+        if (guest) DrawTitleVersion();
 
         if (movie)
         {

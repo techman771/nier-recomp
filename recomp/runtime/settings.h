@@ -36,6 +36,8 @@ struct PcSettings
     std::atomic<int> masterVolume{ 10 };       // 0-10
     std::atomic<int> muteInBackground{ 1 };    // silence while the window isn't focused
     std::atomic<int> mouseSensitivity{ 5 };    // 0-10; 0 turns the mouse camera off
+    std::atomic<int> checkUpdates{ 1 };        // ask GitHub for the latest release when the game starts (update.cpp)
+    std::atomic<int> skipUpdate{ 0 };          // a version the player chose to skip, as major * 1000000 + minor * 1000 + patch
     std::atomic<int> buttonIcons{ 0 };         // controller icons: 0 auto (last controller used), 1 Xbox Series, 2 PS4, 3 PS5, 4 Steam, 5 the game's own (Xbox 360)
 };
 
