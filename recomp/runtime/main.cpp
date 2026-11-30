@@ -37,7 +37,7 @@ namespace
 
     void BuildFunctionIndex()
     {
-        for (auto* m = PPCFuncMappings; m->host; ++m) gHostToGuest.emplace_back(reinterpret_cast<uintptr_t>(m->host), m->guest);
+        for (auto* m = GameFunctions(); m->host; ++m) gHostToGuest.emplace_back(reinterpret_cast<uintptr_t>(m->host), m->guest);
         std::sort(gHostToGuest.begin(), gHostToGuest.end());
     }
 
@@ -589,7 +589,7 @@ void BreakInit()
     gBreakGuest = strtoul(value, nullptr, 16);
     const char* comma = strchr(value, ',');
     const uint64_t frame = comma ? strtoull(comma + 1, nullptr, 10) : 0;
-    for (auto* m = PPCFuncMappings; m->host; ++m)
+    for (auto* m = GameFunctions(); m && m->host; ++m)
         if (m->guest == gBreakGuest) gBreakHost = reinterpret_cast<uintptr_t>(m->host);
     if (!gBreakHost) { Log("[break] no function at %08X\n", gBreakGuest); return; }
     // The mapping may point at a jump thunk; follow a leading jmp rel32.
@@ -696,6 +696,14 @@ int main(int argc, char** argv)
     SettingsLoad();
     PresenterInit();
     FrameReplayRunIfRequested();   // NIER_REPLAY_FRAME: render a saved frame instead of running the game
+    // The game's own code is in nier_game.dll, built on this machine from the player's copy of the
+    // game (gamelink.gen.cpp). Loaded here, after the frame replay, which does not need it.
+    if (std::string why; !GameLinkLoad(why))
+    {
+        Log("[game] %s\n", why.c_str());
+        MessageBoxA(nullptr, why.c_str(), "NieR", MB_OK | MB_ICONERROR);
+        return 1;
+    }
     BuildFunctionIndex();
     uint32_t entry = LoadGame(gameDir);
     PrewarmStart();   // shaders and pipelines from the pipeline list

@@ -147,12 +147,29 @@ namespace
             if (it->second.lastFrame + age < frame) { gVertexCacheBytes -= it->second.data.size(); it = gVertexCache.erase(it); }
             else ++it;
         }
+        // Every 1800 frames: the records of places nothing was drawn from since the last time go. (Until
+        // 2026-11-29 a record with misses was never dropped, so the table only grew, by every place
+        // changing geometry was ever drawn from, and walking it here took longer and longer: one long
+        // frame every 1800, 30 ms after a quarter of an hour and 140 ms after three hours, in the
+        // Ending A session. Records in use were dropped instead, and hashed in full again.)
+        // NIER_LOG_VERTEX_RANGES=1 logs every walk; one that takes 2 ms or more is logged anyway.
         if (frame % 1800 == 0)
+        {
+            static const bool logWalks = GetEnvironmentVariableA("NIER_LOG_VERTEX_RANGES", nullptr, 0) > 0;
+            LARGE_INTEGER begin, end, frequency;
+            QueryPerformanceCounter(&begin);
+            const size_t before = gVertexRanges.size();
             for (auto it = gVertexRanges.begin(); it != gVertexRanges.end();)
             {
-                if (it->second.copyUntil + 1800 < frame && !it->second.misses) it = gVertexRanges.erase(it);
+                const VertexRange& r = it->second;
+                if ((r.hashedFrame == ~0ull || r.hashedFrame + 1800 < frame) && r.copyUntil + 1800 < frame) it = gVertexRanges.erase(it);
                 else ++it;
             }
+            QueryPerformanceCounter(&end);
+            QueryPerformanceFrequency(&frequency);
+            const double ms = double(end.QuadPart - begin.QuadPart) * 1000.0 / double(frequency.QuadPart);
+            if (logWalks || ms >= 2.0) Log("[gpu] vertex range records: %zu, %zu kept, walked in %.2f ms (frame %llu)\n", before, gVertexRanges.size(), ms, (unsigned long long)frame);
+        }
     }
     uint64_t gFrameOpLongest[256] = {};
     uint32_t gFrameOpCount[256] = {};

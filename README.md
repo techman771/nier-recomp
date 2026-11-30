@@ -10,8 +10,8 @@ contributed here (the recompiled sources contain the game's code).
 
 ## Status
 
-In development. The game boots, plays and saves; a complete playthrough has not been verified
-yet, so expect problems. `NOTES.md` is the working journal of the port: what was found, what was
+Version 0.7.0. The game has been played through to Ending A on Windows; later endings and the
+downloadable content have had little testing, so expect problems. `NOTES.md` is the working journal of the port: what was found, what was
 measured and what is still open. It is long and unedited.
 
 ## What the port adds
@@ -24,6 +24,14 @@ measured and what is still open. It is long and unedited.
   keyboard and mouse.
 - A PC Settings page in the game's own options menu.
 - Runs on the Steam Deck through Proton (see below).
+
+## Installing
+
+Releases hold no game files and none of the game's code. The setup program asks for your own copy
+of the game (an extracted folder, or an Xbox 360 disc image), copies it, and builds the game's code
+on your PC: it recompiles your `default.xex` and compiles the result into `nier_game.dll` with a
+compiler it downloads for that (llvm-mingw, 191 MB) and removes again. That takes a minute or two
+and needs an internet connection. The zip does the same with `build_game.cmd`; see its README.
 
 ## Requirements
 
@@ -45,7 +53,12 @@ during development, and `NOTES.md` ("Toolchain", "Recompiler setup") has the det
 5. Fetch the third-party pieces that are not committed: `tools\get_sdl3.ps1`,
    `tools\get_fsr1.ps1`, `tools\get_fsr_sdk.ps1`.
 6. Recompile the game's code: `tools\recompile.ps1`
-7. Build the program: `tools\compile_ppc.ps1`. The result is `recomp\build\nier.exe`.
+7. Build the program: `tools\compile_ppc.ps1`. The result is `recomp\build\nier.exe` (the runtime)
+   and `recomp\build\nier_game.dll` (the game's recompiled code, which nier.exe loads). With
+   llvm-mingw unpacked in `tools\llvm-mingw` the DLL is built with it, exactly as a release's
+   installer builds it on a player's machine.
+8. A release (zip and installer): `tools\make_release.ps1 -Version <x.y.z>`, with Inno Setup 6.4 or
+   later in `tools\InnoSetup`.
 
 ## DLSS
 

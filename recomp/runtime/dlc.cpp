@@ -2,7 +2,8 @@
 // dlc\<title id>\00000002\ beside the game folder (NIER_DLC_DIR elsewhere), as a console stores them.
 // The game lists marketplace content (type 2) at boot and opens what it finds; xam.cpp answers with
 // these packages, and each package is unpacked once into "<package>.d\" so its files can be opened
-// like a save folder's.
+// like a save folder's. A folder "<name>.d" with no package beside it is taken as content already
+// unpacked, and is listed and served the same way.
 //
 // STFS layout (Xenia's stfs_container_device, public STFS notes): big-endian header; content type at
 // 0x344, header size 0x340, display name (UTF-16BE) 0x411; volume descriptor at 0x379 (+2 block
@@ -136,7 +137,24 @@ std::vector<std::array<uint8_t, 0x134>> DlcList()
     if (search == INVALID_HANDLE_VALUE) return items;
     do
     {
-        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            // A folder "<name>.d" with no package beside it: content the player unpacked themself
+            // (media\DLC01.cpk and name.txt). Listed under <name>, with that as its display name.
+            std::string name = found.cFileName;
+            if (name.size() < 3 || name.size() > 43 || _stricmp(name.c_str() + name.size() - 2, ".d") != 0) continue;
+            name.resize(name.size() - 2);
+            if (GetFileAttributesA((DlcFolder() + "\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+            const DWORD media = GetFileAttributesA((DlcFolder() + "\\" + found.cFileName + "\\media").c_str());
+            if (media == INVALID_FILE_ATTRIBUTES || !(media & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            std::array<uint8_t, 0x134> item{};
+            item[3] = 1;
+            item[7] = uint8_t(kMarketplaceContent);
+            for (size_t i = 0; i < name.size() && i < 127; i++) item[8 + i * 2 + 1] = uint8_t(name[i]);
+            strncpy((char*)&item[0x108], name.c_str(), 42);
+            items.push_back(item);
+            continue;
+        }
         Package package;
         if (!package.Open(DlcFolder() + "\\" + found.cFileName) || package.ContentType() != kMarketplaceContent) continue;
         // XCONTENT_DATA: device (+0), content type (+4), display name (+8, 128 UTF-16BE chars), file name (+0x108, 42 bytes).
@@ -155,8 +173,14 @@ bool DlcMount(const std::string& name, std::string& directory)
 {
     const std::string path = DlcFolder() + "\\" + name;
     const DWORD attributes = GetFileAttributesA(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
     directory = path + ".d";
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+    {
+        // No package: a folder the player unpacked themself is served as it is.
+        const DWORD unpacked = GetFileAttributesA(directory.c_str());
+        return unpacked != INVALID_FILE_ATTRIBUTES && (unpacked & FILE_ATTRIBUTE_DIRECTORY);
+    }
+    if (attributes & FILE_ATTRIBUTE_DIRECTORY) return false;
     std::lock_guard lock(gMountMutex);
     const std::string done = directory + "\\.unpacked";
     if (GetFileAttributesA(done.c_str()) != INVALID_FILE_ATTRIBUTES) return true;

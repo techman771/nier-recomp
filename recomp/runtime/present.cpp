@@ -201,6 +201,7 @@ namespace
         windowClass.hInstance = GetModuleHandleA(nullptr);
         windowClass.lpszClassName = "NierRecompWindow";
         windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        windowClass.hIcon = LoadIconA(windowClass.hInstance, MAKEINTRESOURCEA(1));   // the program's icon, when it was built with one (compile_ppc.ps1)
         windowClass.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
         RegisterClassA(&windowClass);
 

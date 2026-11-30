@@ -5,6 +5,11 @@
 #include <string>
 #include "ppc_config.h"
 #include "ppc_context.h"
+#include <string>
+
+// The link to nier_game.dll, the game's recompiled code (gamelink.gen.cpp, from tools/gen_gamelink.py).
+bool GameLinkLoad(std::string& error);   // loads the DLL from beside nier.exe; why not, on failure
+PPCFuncMapping* GameFunctions();         // the game's functions by guest address, ended by a null host
 
 extern uint8_t* g_base;
 extern std::string g_gameDir;

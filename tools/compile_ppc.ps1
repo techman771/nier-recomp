@@ -8,6 +8,9 @@ New-Item -ItemType Directory -Force $build | Out-Null
 
 python -I (Join-Path $PSScriptRoot 'gen_stubs.py') (Join-Path $root 'recomp\out') (Join-Path $root 'recomp\runtime')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# The two halves of the link between nier.exe (the runtime) and nier_game.dll (the game's code).
+python -I (Join-Path $PSScriptRoot 'gen_gamelink.py') (Join-Path $root 'recomp\out') (Join-Path $root 'recomp\runtime') (Join-Path $root 'recomp\gamedll')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $sources = Get-ChildItem (Join-Path $root 'recomp\out') -Filter *.cpp | Select-Object -ExpandProperty Name
 $runtime = Get-ChildItem (Join-Path $root 'recomp\runtime') -Filter *.cpp | Select-Object -ExpandProperty Name
@@ -36,19 +39,59 @@ $ninja = @(
     "  command = clang-cl $common $RuntimeOpt /Z7 /EHsc -I../runtime -I$sdl/include -I../../tools/FidelityFX/sdk $slInclude -I$x/XenonUtils -I$x/thirdparty -I$x/thirdparty/disasm `$in /Fo:`$out",
     "  description = `$in",
     "",
+    "rule dll",
+    "  command = lld-link /nologo /DLL /OUT:`$out /IMPLIB:nier_game.lib @`$out.rsp",
+    "  rspfile = `$out.rsp",
+    "  rspfile_content = `$in",
+    "  description = linking `$out",
+    "",
     "rule link",
-    "  command = lld-link /nologo /OUT:`$out /SUBSYSTEM:CONSOLE /STACK:0x10000000,0x100000 @`$out.rsp $libs gdi32.lib gdiplus.lib user32.lib winmm.lib ole32.lib xinput.lib d3d12.lib dxgi.lib d3dcompiler.lib dxguid.lib dbghelp.lib advapi32.lib delayimp.lib /DELAYLOAD:d3dcompiler_47.dll $slLink /DEBUG:FULL",
+    "  command = lld-link /nologo /OUT:`$out /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /STACK:0x10000000,0x100000 @`$out.rsp $libs gdi32.lib gdiplus.lib user32.lib winmm.lib ole32.lib xinput.lib d3d12.lib dxgi.lib d3dcompiler.lib dxguid.lib dbghelp.lib advapi32.lib delayimp.lib /DELAYLOAD:d3dcompiler_47.dll $slLink /DEBUG:FULL",
     "  rspfile = `$out.rsp",
     "  rspfile_content = `$in",
     "  description = linking `$out",
     ""
 )
+# The game's recompiled code goes into nier_game.dll, the runtime into nier.exe; neither is linked
+# against the other (gen_gamelink.py). This is the developer's build of the DLL; a player's is made
+# by nier_gamefiles.exe with the compiler Setup brings (tools\gamefiles.cpp).
+# With llvm-mingw in tools\llvm-mingw (the release named in gamefiles.cpp, unpacked there) the DLL is
+# built with it and with the same options as a player's, so that what is tested here is what players
+# run; without it, with clang-cl.
 $objects = @()
-foreach ($s in $sources) { $ninja += "build $s.obj: cxx ../out/$s"; $objects += "$s.obj" }
+$gameObjects = @()
+$mingw = Get-ChildItem (Join-Path $PSScriptRoot 'llvm-mingw') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'bin\clang++.exe') } | Select-Object -First 1
+if ($mingw) {
+    $gxx = ($mingw.FullName -replace '\\', '/') + '/bin/clang++.exe'
+    $ninja += @(
+        "rule gamecxx",
+        "  command = `"$gxx`" -c -std=c++20 -O3 -march=haswell -mtune=generic -msse4.1 -ffp-contract=on -fno-strict-aliasing -fno-exceptions -fno-rtti -ffunction-sections -fms-volatile -w -I$x/thirdparty/simde -I$x/XenonUtils -I../out `$in -o `$out",
+        "  description = `$in",
+        "",
+        "rule gamedll",
+        "  command = `"$gxx`" -shared -static -Wl,--gc-sections -Wl,--no-insert-timestamp -o `$out @`$out.rsp",
+        "  rspfile = `$out.rsp",
+        "  rspfile_content = `$in",
+        "  description = linking `$out (llvm-mingw)",
+        "")
+    foreach ($s in $sources) { $ninja += "build game/$s.o: gamecxx ../out/$s"; $gameObjects += "game/$s.o" }
+    $ninja += "build game/gamelink_dll.cpp.o: gamecxx ../gamedll/gamelink_dll.cpp"; $gameObjects += "game/gamelink_dll.cpp.o"
+    $ninja += "build nier_game.dll: gamedll $($gameObjects -join ' ')"
+} else {
+    foreach ($s in $sources) { $ninja += "build $s.obj: cxx ../out/$s"; $gameObjects += "$s.obj" }
+    $ninja += "build gamelink_dll.cpp.obj: cxx ../gamedll/gamelink_dll.cpp"; $gameObjects += "gamelink_dll.cpp.obj"
+    $ninja += "build nier_game.dll: dll $($gameObjects -join ' ')"
+}
 # Every runtime header is an implicit dependency (no compiler dependency tracking here), so a header
 # change rebuilds all runtime files.
 $headers = (Get-ChildItem (Join-Path $root 'recomp\runtime') -Filter *.h | ForEach-Object { "../runtime/$($_.Name)" }) -join ' '
 foreach ($s in $runtime) { $ninja += "build rt_$s.obj: rt ../runtime/$s | $headers"; $objects += "rt_$s.obj" }
+# The program's icon: tools\icon\nier.ico, when there is one (it is not part of the repository).
+if (Test-Path (Join-Path $PSScriptRoot 'icon\nier.ico')) {
+    Set-Content -Encoding ascii (Join-Path $build 'nier.rc') '1 ICON "../../tools/icon/nier.ico"'
+    $ninja += @("rule rc", "  command = llvm-rc /nologo /FO `$out `$in", "  description = `$in", "", "build nier.res: rc nier.rc | ../../tools/icon/nier.ico")
+    $objects += "nier.res"
+}
 $ninja += "build nier.exe: link $($objects -join ' ')"
 Set-Content -Encoding ascii (Join-Path $build 'build.ninja') $ninja
 ninja -C $build -k 0

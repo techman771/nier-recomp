@@ -2872,6 +2872,76 @@ Replay of `frame_f24874` on the eGPU at 720p, with its geometry kept between fra
 Not done: the per-frame arena (constants, 2 to 5 MB a frame, and geometry that changes) is still system
 memory, likely most of the 3.9 ms that is left there.
 
+### First release (0.7.0): the game's code is built on the player's machine, 2026-11-29
+
+Ending A was reached on 2026-11-29 (909,600 frames in the last session, 0 failed draws). Decided by
+the user for the first release: version 0.7.0; an installer; and the installer does not carry the
+game's recompiled code, it builds it on the player's machine from their own copy.
+
+- nier.exe is now the runtime alone (2.8 MB). The recompiled code is in `nier_game.dll`, which
+  nier.exe loads from beside itself at start (after the frame replay, which does not need it).
+  Neither is linked against the other. `tools/gen_gamelink.py` (run by `compile_ppc.ps1`) writes
+  both halves of the link from the same lists: `recomp/runtime/gamelink.gen.cpp` (a table of the
+  201 runtime functions the game's code calls: 180 kernel imports, 21 mid-function hooks; and the 8
+  original functions the runtime calls by name, passed on through pointers) and
+  `recomp/gamedll/gamelink_dll.cpp` (each of those 201 defined in the DLL as a jump through the
+  table; `NierGameLink`, the DLL's one export, takes the table and gives back `PPCFuncMappings`).
+  Both carry a number made from the lists, so a DLL built for another runtime is refused with a
+  message. The runtime reads the function table through `GameFunctions()`.
+- The DLL is built with llvm-mingw 20261117 (ucrt, x86_64; clang 23.1.6), which may be passed on
+  freely and needs no installation, where the runtime is built with Visual Studio's clang-cl
+  (22.1.3). Options: `-O3 -march=haswell -mtune=generic -msse4.1 -ffp-contract=on
+  -fno-strict-aliasing -fno-exceptions -ffunction-sections -fms-volatile`, which is what clang-cl
+  made of the old command line. Found on the way: clang-cl drops `-ffp-contract=off` as an unknown
+  argument (hidden by `-Wno-everything`), so every build so far, the playthrough's included, had
+  contraction "on" (within one expression), not off as the comment in compile_ppc.ps1 says.
+- `compile_ppc.ps1` builds the DLL with llvm-mingw when it is unpacked in `tools/llvm-mingw`
+  (clang-cl otherwise). That DLL is byte for byte the one a player's install builds (same SHA-256),
+  so a playtest here tests the players' code.
+- `tools/gamefiles.cpp` (nier_gamefiles.exe, shipped): `check` / `game` take the player's copy from
+  a folder or an Xbox 360 disc image (XDVDFS; partition offsets 0, 0xFD90000, 0x2080000,
+  0x18300000) and check default.xex's SHA-1; `checkdlc` / `dlc` take downloadable content from a
+  folder (a content package, or a folder already unpacked: dlc.cpp now lists and serves a
+  "<name>.d" folder that has no package beside it); `build` downloads the compiler (191 MB, checked
+  by SHA-256; curl.exe and tar.exe of Windows), runs jumptables.exe and writes nier.toml (what
+  make_config.ps1 does), runs XenonRecomp, compiles and links, then deletes the compiler and
+  everything made on the way. 36 seconds on the 9900X3D with the download.
+- `tools/installer.iss` (Inno Setup 6.7.4, installed in `tools/InnoSetup`): per-user install, asks
+  for the game (folder or image) and optionally DLC and DLSS, runs the steps above with a progress
+  page. Unattended: `/VERYSILENT /SUPPRESSMSGBOXES /DIR= /GAME= /DLC=`. Uninstalling removes the
+  game copy only if Setup made it, and asks before deleting saves. `tools/make_release.ps1 -Version
+  0.7.0` builds from committed source and makes the zip and the installer (13 MB); `-Test` packs
+  the working copy for trying it.
+- Tested: extraction from a folder and from a test image packed from the game folder (all files
+  identical); the image reader also lists a real full disc dump of another game; a silent install
+  from the test image with unpacked DLC (51 s), the installed copy boots with the DLC listed, and
+  uninstalls cleanly; the load-a-save route runs in the 3D game with the llvm-mingw DLL.
+- Not tested: a playthrough on the llvm-mingw DLL (a different compiler from the one Ending A was
+  reached on); the wizard's pages by eye; a real NieR disc image; mounting unpacked DLC in the
+  game; the DLSS download from Setup; Proton. The Steam Deck needs its own installer.
+
+### A hitch every 1800 frames that grew through a session, 2026-11-29: vertex range records never dropped
+
+The user, after the Ending A session (3.4 hours at a 60 fps cap): "hitching that happens every few
+seconds, wonder if it's a memory leak"; a fresh start of the installed copy was fine. The log's
+present-to-present lines show it: from a quarter of an hour in, one long frame in every third
+10-second window, exactly every 1800 frames, 30-50 ms at first, 50-100 ms after an hour and over
+100 ms (median 102, up to 160) by the end. 402 such frames in the session.
+
+- Cause: `gVertexRanges` (gpu.cpp, one record for every place vertex data was drawn from) was
+  walked every 1800 frames by `VertexCacheTrim`, which dropped a record only when it had no misses.
+  Places whose bytes keep changing (particles, the 2D layer) have misses, and the game keeps
+  drawing such geometry from new addresses, so the table only grew: 16,312 records after three
+  minutes standing in the Aerie, about 2,000 more every 30 seconds, and the walk (on the GPU
+  command thread, a cache miss a record) took longer each time. The same rule dropped the records
+  of unchanging geometry that was still in use, which then was hashed in full again.
+- Fix: a record goes when nothing was drawn from its place since the last walk (not hashed and not
+  in its copy-only spell for 1800 frames), whatever its misses. The same three minutes: 8,800 to
+  9,000 records before each walk and 5,300 to 6,000 after, level, and the walk stays under 1 ms.
+- The walk is logged when it takes 2 ms or more, and every time with `NIER_LOG_VERTEX_RANGES=1`
+  (`[gpu] vertex range records: ...`).
+- Not tested: a long session with the fix. At 240 fps the walk came every 7.5 seconds.
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and

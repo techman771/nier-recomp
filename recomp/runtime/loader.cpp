@@ -116,7 +116,7 @@ uint32_t LoadGame(const std::string& gameDir)
     }
 
     size_t mapped = 0;
-    for (auto* m = PPCFuncMappings; m->host; ++m, ++mapped)
+    for (auto* m = GameFunctions(); m->host; ++m, ++mapped)
         PPC_LOOKUP_FUNC(g_base, m->guest) = m->host;
     Log("mapped %zu functions, entry 0x%08zX\n", mapped, image.entry_point);
     GpuInstallHooks();
