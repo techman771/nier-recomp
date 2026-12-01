@@ -10,7 +10,7 @@ contributed here (the recompiled sources contain the game's code).
 
 ## Status
 
-Version 0.7.1. The game has been played through to Ending A on Windows; later endings and the
+Version 0.7.2. The game has been played through to Ending A on Windows; later endings and the
 downloadable content have had little testing, so expect problems. `NOTES.md` is the working journal of the port: what was found, what was
 measured and what is still open. It is long and unedited.
 
