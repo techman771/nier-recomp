@@ -3321,6 +3321,34 @@ players to mend it by hand.
   installer.iss compiles but no Setup made from it was run (no second install on this PC).
 - (This section and what follows it in the 0.7.1 notes above were written after commit 423c230.)
 
+### Release 0.7.2 published, 2026-11-30: the first update taken from GitHub by an installed copy
+
+https://github.com/techman771/nier-recomp/releases/tag/v0.7.2, tag v0.7.2 on commit b816c66: the
+installer (13 MB, sha256 2c4a6e4e...) and the zip (45 MB, 3abb5b5c...), built by
+`make_release.ps1 -Version 0.7.2`. Against 0.7.1 it holds only the `--if-changed` change above
+(Setup and deck-install.sh leave built code alone) and the version; nothing in the runtime changed.
+The user asked for it as "release 0.7.2 that fixes the updater"; no fault in the updater itself
+was known or found.
+
+- Before it went up (%TEMP%\claude\updtest072, the released 0.7.1 zip with the game and its code
+  built): 0.7.1 offered the 0.7.2 zip through a feed file, `NIER_UPDATE_ANSWER=1`. 6 s: download,
+  SHA-256, unpack, "The game's code has not changed" (the same stamp, f01230e6..., so no compiler),
+  the game closed and came back by itself as 0.7.2 ("started after an update", no second offer),
+  the update folder empty, all 515 files the package's. The update screen was looked at
+  ("Updating to version 0.7.2 / Restarting...", the game's font, the bar full).
+- After it went up: the same scratch copy put back to 0.7.1 and started with no feed file. It asked
+  GitHub, was offered 0.7.2, downloaded it from the release and updated the same way (8 s). The
+  updater in 0.7.1 works against a real release on Windows.
+- A feed file for tests must have each asset's `browser_download_url` as its last field, as GitHub
+  writes it (ParseFeed reads an asset's fields up to that key). One written with PowerShell's
+  ConvertTo-Json has the keys in another order: "the answer ... was not understood". Make test
+  feeds from GitHub's own answer.
+- GitHub's answer to `releases/latest` without a login is cached for 60 s: for about a minute after
+  publishing, a copy still hears that the old release is the latest.
+- Not done: Setup from the 0.7.2 installer was not run (see 0.7.0's note about a second install on
+  this PC); nothing was tried on the Deck (the script's check there, and an update in Gaming Mode
+  from the real release); the user's own installs are still 0.7.1 and will be offered 0.7.2.
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and
