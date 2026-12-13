@@ -9,9 +9,10 @@ Remove-Item Env:NIER_60FPS, Env:NIER_30FPS -ErrorAction SilentlyContinue
 if ($Playtest) {
     $Sound = $true
     $env:NIER_LOG_STALLS = '1'   # a stall of the game's main loop (100 ms) logs what every guest thread was doing
-    Remove-Item Env:NIER_MONITOR, Env:NIER_FULLSCREEN, Env:NIER_SETTINGS_FILE -ErrorAction SilentlyContinue
+    Remove-Item Env:NIER_MONITOR, Env:NIER_FULLSCREEN, Env:NIER_SETTINGS_FILE, Env:NIER_BACKGROUND -ErrorAction SilentlyContinue
 } else {
     $env:NIER_FULLSCREEN = '0'
+    $env:NIER_BACKGROUND = '1'   # the window opens behind every other window (the user may be using the screen)
     $env:NIER_SETTINGS_FILE = Join-Path (Split-Path $PSScriptRoot -Parent) 'recomp\test_settings.ini'
     if ($Fps30) { $env:NIER_30FPS = '1' } else { $env:NIER_60FPS = '1' }
 }

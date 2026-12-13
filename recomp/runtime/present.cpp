@@ -249,7 +249,11 @@ namespace
         SetTimer(gWindow, 1, 30, nullptr);   // mouse mode changes (WM_TIMER)
         char fullscreen[8];
         const bool testRun = GetEnvironmentVariableA("NIER_FULLSCREEN", fullscreen, sizeof(fullscreen)) && fullscreen[0] == '0';
-        if (testRun) ShowWindow(gWindow, SW_SHOWNOACTIVATE);   // test runs (NIER_FULLSCREEN=0) don't take keyboard focus
+        // Test runs (NIER_FULLSCREEN=0) don't take keyboard focus. With NIER_BACKGROUND=1 (set by run_boot.ps1) the
+        // window also opens behind every other window, so a test never covers what the user is looking at.
+        if (testRun && GetEnvironmentVariableA("NIER_BACKGROUND", nullptr, 0) > 0)
+            SetWindowPos(gWindow, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        else if (testRun) ShowWindow(gWindow, SW_SHOWNOACTIVATE);
         else
         {
             ShowWindow(gWindow, SW_SHOW);

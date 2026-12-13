@@ -1226,6 +1226,11 @@ course: "there got to be someway to make these better".
   slot 2); -Record <file> records the replay itself (to test replays).
 - Check: lighthouse.input (slot 2, 240 fps, 15,744 ticks) replays into the lighthouse and up its
   floors, where the by-frame and by-time replays of the first recording ran into a hillside.
+- Test runs open behind every other window (12 December 2026; the user asked, working on the same PC
+  while tests ran): run_boot.ps1 and replay_frame.ps1 set `NIER_BACKGROUND=1`, and
+  present.cpp then shows a test run's window (NIER_FULLSCREEN=0) at the bottom of the window order
+  without activating it. Checked during a run: 24 visible windows above it, not the foreground
+  window, and the run went on as before. Playtests are unchanged.
 - When launching a playtest, don't redirect run_boot.ps1's output to recomp\playtest.log: that
   is the game's own log and the redirect overwrites it when the run ends.
 

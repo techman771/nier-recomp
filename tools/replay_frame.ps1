@@ -20,7 +20,7 @@ $names = 'NIER_REPLAY_PARAMGEN', 'NIER_REPLAY_ALPHA', 'NIER_REPLAY_BLEND', 'NIER
 foreach ($n in $names) { Remove-Item "Env:$n" -ErrorAction SilentlyContinue }
 $env:NIER_REPLAY_FRAME = $Capture
 $env:NIER_MUTE = '1'
-$env:NIER_FULLSCREEN = '0'
+$env:NIER_FULLSCREEN = '0'; $env:NIER_BACKGROUND = '1'
 $env:NIER_MONITOR = $Monitor
 $env:NIER_SETTINGS_FILE = Join-Path $root 'recomp\test_settings.ini'
 $sequence = ($Capture -like '*.nseq') -and $Only -le 0
