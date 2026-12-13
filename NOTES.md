@@ -3349,6 +3349,51 @@ was known or found.
   this PC); nothing was tried on the Deck (the script's check there, and an update in Gaming Mode
   from the real release); the user's own installs are still 0.7.1 and will be offered 0.7.2.
 
+### Ending D's erasing of saves, 2026-12-10 (committed 12 December, not released, never run from the ending)
+
+Ending D erases the character's saves. Until now it would have erased nothing here: the game's only
+delete is `XamContentDelete`, which was a generated stub answering "done".
+
+- The game's side (read in the recompiled code, not run): the save worker sub_8211C8B0 has nine
+  operations (byte +5584); 7 is delete, asked for by sub_8211C740 and done with a synchronous
+  `XamContentDelete(user, XCONTENT_DATA, 0)`, 0 = deleted. Its one caller is a loop at 0x8213D918
+  over the packages the game listed (312 bytes each from +124 of the save menu object, count
+  +1372): a package is deleted when the word after its XCONTENT_DATA (+432) is 1 or 2 and its
+  device is set.
+- That word, traced on 12 December 2026 (read, not run): it only says the slot exists. The list is
+  built by sub_8213E650: for each slot of the menu's slot group (object +88: a name and a count; with
+  a count over 1 the slot's number is added to the name, sub_8213E0D0) the entry's device and word
+  are cleared, and when a package of that file name was found on storage sub_8213C5F0 copies its
+  XCONTENT_DATA (308 bytes) in and sets the word to 1. (Where 2 is set was not looked for; the loop
+  treats it as 1.) Nothing in the list or the loop reads a character's name. So the game asks for
+  EVERY existing slot of the group to be deleted, one `XamContentDelete` each: with the GAME_DATA
+  group, all three slots of the page in use, whoever they belong to. Not found: where +88 is set for
+  this menu, so that the group is GAME_DATA with a count of 3 (and that SYSTEM_DATA is not in it) is
+  an inference from the names, not read.
+- What follows for the port: on the page in use another character's save goes with the rest (the
+  game's own behaviour, and it is only moved to .erased), while on the other pages the port moves
+  only saves with the erased character's name. `EraseCharacterOnOtherPages` is given the name of
+  each package the game deletes, so if the page in use holds two characters, both names are
+  erased from the other pages too.
+  Decided by the user, 12 December 2026: the page in use is left as the game does it ("Leave as the
+  game does"); the port does not keep other characters' slots there.
+- The port's side (`XamContentDelete`, xam.cpp), as the user chose: nothing is destroyed. The package
+  and its `.content` are moved to `save\.erased\<date_time>\` (a page's under `pageN` there);
+  copying that folder's contents back into `save\` restores them. ListContent has always skipped
+  folders beginning with a dot, so older versions do not list it as a save either.
+- Save pages (the user: "it should also be done for all the other folders"): the game only knows
+  the page in use, so when it deletes a GAME_DATA package the port also moves every GAME_DATA
+  package on the other nine pages with the same character name (SAVE.DAT +0x2C, 32 bytes, plain
+  text; `EraseCharacterOnOtherPages`). Another character's saves stay. The page in use is left to
+  the game. SYSTEM_DATA is shared by all pages and is only moved if the game itself deletes it.
+- `NIER_TEST_ERASE=<package>` does the same at start without the game asking, and only when
+  NIER_SAVE_DIR is set (a test folder). Tested with it on a scratch copy of the saves (page 2's
+  second save renamed "Other", a page 3 added): GAME_DATA1 of page 1 moved, the "Nier" saves of
+  pages 2 and 3 moved, "Other" and page 1's other two slots stayed.
+- Not tested: the call from the game (argument layout, and what the game shows afterwards). That
+  needs a save at Ending D's choice, which the user's playthrough does not have yet. Back up the
+  installed copy's `save` folder before that choice.
+
 ## Shelved by the user, 2026-11-25
 
 - Late frames (the 25-60 ms frames at 60 fps on the Deck, the late-session 70 ms hitches and

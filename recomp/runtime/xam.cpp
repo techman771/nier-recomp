@@ -339,11 +339,123 @@ GUEST_IMPORT(XamContentClose)
     ctx.r3.u64 = overlapped ? X_ERROR_IO_PENDING : 0;
 }
 
+// The game deletes save packages in one place only: Ending D, which erases the player's saves. Here
+// a package is not destroyed but moved out of the game's sight, to ".erased/<date_time>" in the save
+// folder (a page's saves under pageN there, as in the save folder), so the game finds its saves gone
+// while a fault in the port cannot cost a playthrough: copying that folder's contents back into the
+// save folder restores them. ListContent skips folders whose names begin with a dot.
+namespace
+{
+    // A save's character name: SAVE.DAT +0x2C, up to 32 bytes. Empty when it cannot be read.
+    std::string SaveCharacter(const std::string& packagePath)
+    {
+        char name[33]{};
+        if (FILE* file = fopen((packagePath + "\\SAVE.DAT").c_str(), "rb"))
+        {
+            if (fseek(file, 0x2C, SEEK_SET) != 0 || fread(name, 1, 32, file) != 32) name[0] = 0;
+            fclose(file);
+        }
+        return name;
+    }
+
+    // Moves <folder>\<package> and its .content to the erased folder. `folder` is the save folder or a page's.
+    bool ErasePackage(const std::string& folder, const std::string& package)
+    {
+        // One folder for everything erased in this run of the game.
+        static const std::string stamp = [] {
+            SYSTEMTIME now;
+            GetLocalTime(&now);
+            char text[32];
+            snprintf(text, sizeof(text), "%04u-%02u-%02u_%02u%02u%02u", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+            return std::string(text);
+        }();
+        std::string to = SaveFolder() + "\\.erased";
+        CreateDirectoryA(to.c_str(), nullptr);
+        to += "\\" + stamp;
+        CreateDirectoryA(to.c_str(), nullptr);
+        if (folder != SaveFolder())
+        {
+            to += folder.substr(SaveFolder().size());   // "\pageN"
+            CreateDirectoryA(to.c_str(), nullptr);
+        }
+        // The same package erased twice in one run (saved again in between): keep both.
+        std::string target = to + "\\" + package;
+        for (int copy = 2; GetFileAttributesA(target.c_str()) != INVALID_FILE_ATTRIBUTES; copy++)
+            target = to + "\\" + package + "_" + std::to_string(copy);
+        if (!MoveFileA((folder + "\\" + package).c_str(), target.c_str()))
+        {
+            Log("[xam] erase: %s\\%s could NOT be moved to %s (error %lu)\n", folder.c_str(), package.c_str(), target.c_str(), GetLastError());
+            return false;
+        }
+        MoveFileA((folder + "\\" + package + ".content").c_str(), (target + ".content").c_str());
+        Log("[xam] erase: %s\\%s moved to %s\n", folder.c_str(), package.c_str(), target.c_str());
+        return true;
+    }
+
+    // The game knows only the page in use. The other pages' saves of the same character go too, as
+    // every save of that character does on a console.
+    void EraseCharacterOnOtherPages(const std::string& character, const std::string& pageInUse)
+    {
+        if (character.empty()) return;
+        for (int page = 1; page <= kSavePages; page++)
+        {
+            const std::string folder = page == 1 ? SaveFolder() : SaveFolder() + "\\page" + std::to_string(page);
+            if (folder == pageInUse) continue;
+            std::vector<std::string> packages;
+            WIN32_FIND_DATAA found;
+            const HANDLE search = FindFirstFileA((folder + "\\GAME_DATA*").c_str(), &found);
+            if (search == INVALID_HANDLE_VALUE) continue;
+            do
+            {
+                if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && SaveCharacter(folder + "\\" + found.cFileName) == character)
+                    packages.push_back(found.cFileName);
+            } while (FindNextFileA(search, &found));
+            FindClose(search);
+            for (const std::string& package : packages) ErasePackage(folder, package);
+        }
+    }
+}
+
+// Synchronous in the game (no overlapped); 0 means deleted.
+GUEST_IMPORT(XamContentDelete)
+{
+    constexpr uint32_t kFileNotFound = 2, kAccessDenied = 5;
+    const uint32_t content = ctx.r4.u32, overlapped = ctx.r5.u32;
+    char name[43]{};
+    memcpy(name, g_base + content + 0x108, 42);
+    const std::string package = name;
+
+    uint32_t result = 0;
+    const std::string folder = PackageFolder(package);
+    const DWORD attributes = GetFileAttributesA((folder + "\\" + package).c_str());
+    // Only a save package by its plain name: never downloadable content, never a path.
+    if (R32(content + 4) != 1 || package.empty() || package.find_first_of("\\/:.") != std::string::npos) result = kAccessDenied;
+    else if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) result = kFileNotFound;
+    else
+    {
+        const std::string character = PagedPackage(package) ? SaveCharacter(folder + "\\" + package) : std::string();
+        if (!ErasePackage(folder, package)) result = kAccessDenied;
+        else EraseCharacterOnOtherPages(character, folder);
+    }
+    Log("[xam] content delete package \"%s\" type %u -> %u frame %llu by %s\n", name, R32(content + 4), result, GpuFrameCount(), GuestCallChain(10).c_str());
+    CompleteOverlapped(overlapped, result, 0);
+    ctx.r3.u64 = overlapped ? X_ERROR_IO_PENDING : result;
+}
+
 // When the game starts: the page the save list was left on is kept only while it holds a save;
 // otherwise the list opens on page 1. (Version 0.7.0 turned the page on every start that found no
 // saves at all, see XamShowDeviceSelectorUI below, so a new install sat on an empty page 2 or later.)
 void SavePageStart()
 {
+    // NIER_TEST_ERASE=<package> (debugging): erases that save of the page in use as Ending D would,
+    // with the same character's saves on the other pages. Only in a test save folder (NIER_SAVE_DIR).
+    if (char package[64]; GetEnvironmentVariableA("NIER_TEST_ERASE", package, sizeof(package)) && GetEnvironmentVariableA("NIER_SAVE_DIR", nullptr, 0))
+    {
+        const std::string folder = PackageFolder(package);
+        const std::string character = SaveCharacter(folder + "\\" + package);
+        Log("[xam] test erase of %s\\%s, character \"%s\"\n", folder.c_str(), package, character.c_str());
+        if (ErasePackage(folder, package)) EraseCharacterOnOtherPages(character, folder);
+    }
     const int page = SavePage();
     if (page == 1) return;
     WIN32_FIND_DATAA found;
