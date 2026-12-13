@@ -2002,10 +2002,29 @@ From the user's playthrough (open unless marked):
   components the same way). With a = 0 the branch was never taken, leaving only the value channel.
 - Fixed: the storage messages at the title screen are skipped (see "Storage messages" below).
 - Fixed: "Select Device" removed from Options / pause Game Settings and the save list (see below).
-- (Put off by the user, 12 December 2026: "we can do later".) Change "console" to "PC" in the remaining save texts ("Saving game data. Please don't turn off
-  your console." etc.). The English message table is in guest memory (keys `INFO_SYS_MES_*_SID`,
-  `INFO_WINDOW_SAVE_LOAD_*`, around 0x85803400 in one run); `NIER_SCAN_TEXT=<text>` (at a
-  `NIER_PROFILE` exit) finds strings as bytes or UTF-16.
+- Fixed in memory, not yet seen on screen (12 December 2026, not committed): "console" is "PC" in
+  the save messages ("Saving game data. Please don't turn off your PC." and five more: loading and
+  erasing game data, creating and loading system data, checking the storage device).
+  `SaveTextsSayPc` (pcsettings.cpp), with no change to the game's code or hooks.
+  - These messages are NOT in the text table of sub_823CB8C8 (a first attempt there changed
+    nothing). They are in the window system's string pool: 64 KB at 0x85800818 with the bytes in
+    use in the word after it (0x85810818), part of the object at 0x857E7120. sub_823C50C8 (from
+    sub_82190D40) clears and refills it from the window files whenever a scene loads; each string
+    is added by sub_823C3CC0, which returns its address in the pool (keys such as
+    `INFO_SYS_MES_NOW_SAVING_SID` and `INFO_WINDOW_SAVE_LOAD_50` lie beside the texts).
+  - The words are changed where they lie ("your console." to "your PC." and the string's end; the
+    rest of the old tail stays behind it as a stray "ole."), so no address moves. The pool is looked
+    over when its size has changed or a remembered changed string no longer reads "your PC.": a
+    refill ends at the same size as before, which the size alone missed. Called from the text
+    lookup hook (PcSettingsText) and from the save message wrapper (ShowSaveMessage, xam.cpp).
+    `NIER_STORAGE_MESSAGES=1` keeps the game's wording.
+  - Tested: on the scripted route into Game 1 the log reports 6 texts changed twice (title, then
+    again after the refill at the load) and `NIER_SCAN_TEXT` finds no "your console" left. Not
+    seen on screen: the route's saved frames show no save message (the picture stands still while
+    the save loads). To be looked at when the user next saves.
+  - `NIER_SCAN_TEXT` skips a page under `NIER_WATCH_READ` (it is inaccessible), so don't use both
+    on the same text. Other "console" texts found and left alone: the PAL-50 display notice
+    (UTF-16, in the image at 0x82096100, never shown here).
 - Fixed (confirmed by the user): village fog with the Game 2 save. The camera-attached mist
   emitter (effect 0x220, ~330 faint sprites) is normally drawn straight into the scene; in some
   states the game draws it into a half-resolution layer (EDRAM 0x2D0, 640x360) and composites it.

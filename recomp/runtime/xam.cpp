@@ -754,6 +754,7 @@ namespace
 {
     PPC_FUNC(ShowSaveMessage)
     {
+        SaveTextsSayPc();   // "your PC" for "your console" (pcsettings.cpp)
         const uint32_t mode = ctx.r4.u32, message = ctx.r5.u32;
         // 0: checking system data / storage device, 7: loading system data (timed, mode 2);
         // 8: system data loaded (mode 0).

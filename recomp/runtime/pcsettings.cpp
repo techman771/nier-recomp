@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -535,8 +536,46 @@ static bool StartPromptText(PPCRegister& r3, PPCRegister& r4)
     return true;
 }
 
+// The save messages say "Please don't turn off your console." (saving, loading and erasing game data,
+// creating and loading system data, checking the storage device): "your PC" here. They are not in
+// the text table but in the window system's string pool (64 KB at 0x85800818, bytes in use in the
+// word after it; the object at 0x857E7120 that sub_823C50C8 fills from the window files whenever
+// a scene loads, each string added by sub_823C3CC0, which hands out its address). So the pool is
+// looked over whenever it has grown or been refilled, and the words are changed where they lie:
+// the string ends sooner and nothing moves. Called from the text lookup and before a save message
+// is shown. NIER_STORAGE_MESSAGES=1 keeps the game's own wording.
+void SaveTextsSayPc()
+{
+    constexpr uint32_t kPool = 0x85800818, kPoolSize = 0x10000;
+    static constexpr char kOld[] = "your console.", kNew[] = "your PC.";
+    static const bool keep = GetEnvironmentVariableA("NIER_STORAGE_MESSAGES", nullptr, 0) > 0;
+    if (keep) return;
+    // A refill can end at the size it had before, so one changed string is remembered too: while
+    // it still reads "your PC." and the size is the same, the pool is as it was left.
+    static std::atomic<uint32_t> seen{ 0 }, mark{ 0 };
+    const uint32_t used = R32(kPool + kPoolSize);
+    if (used > kPoolSize) return;
+    const uint32_t marked = mark.load(std::memory_order_relaxed);
+    if (used == seen.load(std::memory_order_relaxed) && (!marked || memcmp(g_base + kPool + marked, kNew, sizeof(kNew)) == 0)) return;
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
+    char* pool = reinterpret_cast<char*>(g_base + kPool);
+    int changed = 0;
+    for (uint32_t at = 0; at + sizeof(kOld) <= used; at++)
+    {
+        if (pool[at] != 'y' || memcmp(pool + at, kOld, sizeof(kOld)) != 0) continue;   // with its end: a whole string's tail
+        memcpy(pool + at, kNew, sizeof(kNew));
+        mark = at;
+        changed++;
+    }
+    seen = used;
+    static std::atomic<int> logged{ 0 };
+    if (changed && logged++ < 4) Log("[settings] save messages: \"your console\" is now \"your PC\" in %d texts\n", changed);
+}
+
 bool PcSettingsText(PPCRegister& r3, PPCRegister& r4)
 {
+    SaveTextsSayPc();
     if (StartPromptText(r3, r4)) return true;
     if (r4.u32 >= kKeyLabelText && r4.u32 < kKeyLabelText + kKeyActions)
     {

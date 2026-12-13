@@ -50,6 +50,7 @@ PcSettings& Settings();
 bool SettingsVsync();
 void SettingsLoad();     // reads settings.ini, then applies environment overrides
 void SettingsSave();
+void SaveTextsSayPc();   // the save messages say "your PC" for "your console" (pcsettings.cpp)
 // The rate of the game's vertical blank, which is what paces its frames: 60 Hz, or 0 for the
 // Uncapped frame rate, where vblanks follow the display or each frame (NIER_GUEST_HZ=<rate>
 // overrides, -1 for uncapped; other rates, such as 120, exist only through it, for testing).
