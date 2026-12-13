@@ -1075,6 +1075,10 @@ without FSR 3 it is the same, so it is in the recorded constants and not the ups
 
 ### High frame rate game logic problems (reported 17 November 2026, nothing fixed yet)
 
+State on 12 December 2026, from the user: Kaine's teleporting at 240 fps and her hair in cutscenes are
+"mostly fixed" and stay open for now; the lighthouse hitching and Kaine's absence from the village are
+closed (see the two lines below). (The heading's "nothing fixed yet" is of 17 November.)
+
 User's playtest at 240 fps (exposure fix confirmed: "lighting is fixed"). New reports, with the
 recordings that show them (recomp\captures, never committed):
 - Kaine teleports to the player very often when following at 240 fps; not at 120 and below
@@ -1083,7 +1087,8 @@ recordings that show them (recomp\captures, never committed):
 - Fishing: the camera turns extremely fast and ends up at the sky (seq_f184466).
 - Lighthouse hitching (seq_f165656: three frames of 148-178 ms with no shader or pipeline waits
   and the render thread idle, so the game thread itself stalls; cause not found).
-- Kaine doesn't appear in the village (user's remark; may be the game's own behaviour, not checked).
+- Kaine doesn't appear in the village (user's remark). CLOSED by the user, 12 December 2026: "that is
+  normal game behavior".
 
 What is known about the game's time step:
 - The main loop is sub_82496D00. Each frame it calls a virtual function of the object at
@@ -1224,7 +1229,8 @@ course: "there got to be someway to make these better".
 - When launching a playtest, don't redirect run_boot.ps1's output to recomp\playtest.log: that
   is the game's own log and the redirect overwrites it when the run ends.
 
-Lighthouse hitching (18 November 2026): NOT reproduced, cause unknown.
+Lighthouse hitching (18 November 2026): NOT reproduced, cause unknown. CLOSED by the user, 12 December
+2026: gone since the optimizations made after it (the user's judgement; no cause was ever found here).
 - The earlier capture (seq_f165656, 17 November, 11 minutes into a session): 178, 148 and 154 ms
   frames inside the lighthouse tower (side view) as the camera moves between floors; no shader
   or pipeline waits.
@@ -1873,7 +1879,8 @@ From the user's playthrough (open unless marked):
   entry in gShaderJobs.results, for the whole run, and CreatePipeline and ShaderBlob use plain
   pointers (no reference counting outside the shader worker that made it). Not provable by
   test, since it never reproduced: 16 starts and one loaded game since, none crashed.
-- "Noticing some hitching" (user, playtest with a fresh shader cache, 3 minutes). OPEN. The log:
+- "Noticing some hitching" (user, playtest with a fresh shader cache, 3 minutes). CLOSED by the user,
+  12 December 2026: hitching with a fresh cache is normal. The log:
   gameplay windows at 59.1-59.4 fps with the slowest frame under 10 ms and no `[pipeline]`
   lines at all, so neither pipelines nor slow frames: about 4-5 refreshes missed in 10 s. The
   playtest before it (same queue code) logged 60.0 in gameplay. The display both times is
@@ -1995,7 +2002,7 @@ From the user's playthrough (open unless marked):
   components the same way). With a = 0 the branch was never taken, leaving only the value channel.
 - Fixed: the storage messages at the title screen are skipped (see "Storage messages" below).
 - Fixed: "Select Device" removed from Options / pause Game Settings and the save list (see below).
-- Change "console" to "PC" in the remaining save texts ("Saving game data. Please don't turn off
+- (Put off by the user, 12 December 2026: "we can do later".) Change "console" to "PC" in the remaining save texts ("Saving game data. Please don't turn off
   your console." etc.). The English message table is in guest memory (keys `INFO_SYS_MES_*_SID`,
   `INFO_WINDOW_SAVE_LOAD_*`, around 0x85803400 in one run); `NIER_SCAN_TEXT=<text>` (at a
   `NIER_PROFILE` exit) finds strings as bytes or UTF-16.
