@@ -1231,6 +1231,14 @@ course: "there got to be someway to make these better".
   present.cpp then shows a test run's window (NIER_FULLSCREEN=0) at the bottom of the window order
   without activating it. Checked during a run: 24 visible windows above it, not the foreground
   window, and the run went on as before. Playtests are unchanged.
+  - 13 December 2026: NIER_BACKGROUND=1 no longer needs NIER_FULLSCREEN=0. Any run opens at the bottom of
+    the window order without the focus, in the display mode the settings ask for (borderless fullscreen
+    is then the size of the screen, still behind: `SetFullscreen(true, true)`).
+  - `NIER_BEHIND_WINDOW=<title>` (present.cpp) opens the window centred on the first visible window whose
+    title begins with that text, kept inside that window's monitor, whichever monitor it is; with
+    NIER_BACKGROUND=1 it is then hidden behind that window. Without such a window NIER_MONITOR decides
+    as before. The user confirmed the game opening behind the chosen window and working; not tried
+    with that window on the second monitor.
 - When launching a playtest, don't redirect run_boot.ps1's output to recomp\playtest.log: that
   is the game's own log and the redirect overwrites it when the run ends.
 

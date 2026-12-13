@@ -1,4 +1,5 @@
 // Game window. Windows-specific; drawing belongs to the renderer backend.
+#include <algorithm>
 #include <windows.h>
 #include <atomic>
 #include <thread>
@@ -69,7 +70,8 @@ namespace
     // Borderless fullscreen on the monitor the window is on (no display mode change; the renderer
     // letterboxes to the game's aspect ratio). The PC Settings page's Display Mode chooses it (saved in
     // settings.ini; NIER_FULLSCREEN overrides); Alt+Enter or F11 toggles it and updates the setting.
-    void SetFullscreen(bool on)
+    // `behind`: at the bottom of the window order and not activated (a run started with NIER_BACKGROUND=1).
+    void SetFullscreen(bool on, bool behind = false)
     {
         if (on == gFullscreen) return;
         gFullscreen = on;
@@ -79,8 +81,8 @@ namespace
             MONITORINFO info{ sizeof(info) };
             GetMonitorInfoA(MonitorFromWindow(gWindow, MONITOR_DEFAULTTOPRIMARY), &info);
             SetWindowLongA(gWindow, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-            SetWindowPos(gWindow, HWND_TOP, info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left,
-                info.rcMonitor.bottom - info.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+            SetWindowPos(gWindow, behind ? HWND_BOTTOM : HWND_TOP, info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left,
+                info.rcMonitor.bottom - info.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER | (behind ? SWP_NOACTIVATE : 0));
         }
         else
         {
@@ -213,8 +215,33 @@ namespace
         // NIER_MONITOR centres the window on another monitor: "secondary" picks the first monitor that
         // isn't the primary one, a number picks the n-th in the system's enumeration order (1-based).
         // The test script sets "secondary" so runs stay off the main screen.
+        // NIER_BEHIND_WINDOW=<title>: the window opens where the first visible window whose title begins with
+        // that text is, centred on it and kept on its monitor, whichever monitor that is. With NIER_BACKGROUND=1
+        // it is then hidden behind that window. Without such a window, NIER_MONITOR decides as before.
+        struct Behind { char title[64]; HWND window = nullptr; } behind{};
+        if (GetEnvironmentVariableA("NIER_BEHIND_WINDOW", behind.title, sizeof(behind.title)))
+            EnumWindows([](HWND window, LPARAM data) -> BOOL {
+                auto* b = reinterpret_cast<Behind*>(data);
+                char title[128];
+                if (!IsWindowVisible(window) || IsIconic(window) || !GetWindowTextA(window, title, sizeof(title))) return TRUE;
+                if (_strnicmp(title, b->title, strlen(b->title)) != 0) return TRUE;
+                b->window = window;
+                return FALSE;
+            }, LPARAM(&behind));
+        RECT over{};
+        MONITORINFO overMonitor{ sizeof(overMonitor) };
+        if (behind.window && GetWindowRect(behind.window, &over) && GetMonitorInfoA(MonitorFromWindow(behind.window, MONITOR_DEFAULTTONEAREST), &overMonitor))
+        {
+            const RECT& area = overMonitor.rcWork;
+            x = (over.left + over.right - width) / 2;
+            y = (over.top + over.bottom - height) / 2;
+            x = (std::max)(int(area.left), (std::min)(x, int(area.right) - width));
+            y = (std::max)(int(area.top), (std::min)(y, int(area.bottom) - height));
+            Log("[present] NIER_BEHIND_WINDOW: opening at %d,%d, behind \"%s\"\n", x, y, behind.title);
+        }
+        else if (behind.title[0]) Log("[present] NIER_BEHIND_WINDOW: no visible window titled \"%s...\"\n", behind.title);
         char monitorSetting[16];
-        if (GetEnvironmentVariableA("NIER_MONITOR", monitorSetting, sizeof(monitorSetting)))
+        if (x == CW_USEDEFAULT && GetEnvironmentVariableA("NIER_MONITOR", monitorSetting, sizeof(monitorSetting)))
         {
             struct Search { int wanted, seen = 0; RECT area{}; bool found = false; } search{ _stricmp(monitorSetting, "secondary") == 0 ? 0 : atoi(monitorSetting) };
             EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
@@ -250,9 +277,14 @@ namespace
         char fullscreen[8];
         const bool testRun = GetEnvironmentVariableA("NIER_FULLSCREEN", fullscreen, sizeof(fullscreen)) && fullscreen[0] == '0';
         // Test runs (NIER_FULLSCREEN=0) don't take keyboard focus. With NIER_BACKGROUND=1 (set by run_boot.ps1) the
-        // window also opens behind every other window, so a test never covers what the user is looking at.
-        if (testRun && GetEnvironmentVariableA("NIER_BACKGROUND", nullptr, 0) > 0)
+        // window opens behind every other window and without the focus, so it never covers what the user is
+        // looking at. That goes for any run, with the display mode the settings ask for: borderless fullscreen
+        // is then the size of the screen, but still behind.
+        if (GetEnvironmentVariableA("NIER_BACKGROUND", nullptr, 0) > 0)
+        {
             SetWindowPos(gWindow, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            if (Settings().borderless) SetFullscreen(true, true);
+        }
         else if (testRun) ShowWindow(gWindow, SW_SHOWNOACTIVATE);
         else
         {
