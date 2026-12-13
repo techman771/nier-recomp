@@ -2038,6 +2038,49 @@ From the user's playthrough (open unless marked):
   - `NIER_SCAN_TEXT` skips a page under `NIER_WATCH_READ` (it is inaccessible), so don't use both
     on the same text. Other "console" texts found and left alone: the PAL-50 display notice
     (UTF-16, in the image at 0x82096100, never shown here).
+- Gardening and the clock (13 December 2026, the user asked; read in the recompiled code, not run):
+  the garden goes by the real date and time. sub_821845B8 fills a date (year, month, day, hour,
+  minute, second, milliseconds) from the runtime library's GetLocalTime (sub_8255C858: KeQuerySystemTime,
+  minus a time zone bias from sub_82561760, RtlTimeToTimeFields). Its only callers are garden code:
+  sub_82356C80 (r4 field 0-2, r5 plot 0-4, so 15 plots of 24 bytes at about 0x84CC6BA0+2456) stores
+  the date when something is planted; sub_82353358 counts the days from a stored date to now (leap
+  years and month lengths) and sub_82353560 returns the hours gone by as a float (days x 24 + hours +
+  minutes x a constant). A stored date later than now (clock set back) takes a separate path, a
+  constant, not followed. Here KeQuerySystemTime is the PC's clock (GetSystemTimeAsFileTime, kernel.cpp).
+  - Save dates in local time: FIXED 13 December 2026. The bias was 0 because the
+    library's GetTimeZoneInformation (sub_825698E8 -> sub_82569D70) reads the console's time zone
+    with ExGetXConfigSetting, category 3, settings 1-7 and 0xC, and the port answered none of them
+    (`[xconfig] unhandled category 3 setting 0x1` in every log), so the call failed and the zone
+    counted as none: the save list showed 2026/11/30 00:49:50 for a file written 2026-11-29 16:49
+    local. ExGetXConfigSetting (gpu.cpp) now gives setting 1 as the PC's bias in minutes as it is at
+    that moment, daylight saving included, and zero for 2-7 and 0xC (no daylight dates, so the
+    library adds nothing). `NIER_UTC_CLOCK=1` gives UTC as before.
+  - The garden is kept on UTC on purpose: when the question comes from sub_821845B8 (found in
+    GuestCallChain) the bias is 0. Its planting dates are stored in the save in the clock of the
+    time; moving that clock would set crops planted before the change back by the zone's offset
+    west of UTC (and, for the first hours, onto the not-followed "date later than now" path), or
+    ahead east of it.
+  - Tested: the log reads `[xconfig] time zone bias 480 minutes` (UTC-8) and the load list shows
+    2026/11/29 16:49:50, 2026/12/12 14:45:13 and 2026/11/29 16:49:50, the files' own local times; so
+    the list's date comes from the file's time and saves made before the fix read right too.
+    NOT tested: the garden's exemption (no garden visited in the run; its log line
+    `... for the garden's clock (kept on UTC)` was not seen), and a daylight saving change.
+  - `NIER_LOG_CLOCK=1` logs each distinct caller of KeQuerySystemTime, to confirm this in a run.
+- Sky and lighting (13 December 2026; the user asked whether a shift works: "the sky stays the blue
+  sky most of the time"): NOT checked in the code or in play. There is no day and night cycle. What
+  the user found by searching (unsourced summaries): the look is set by the area and by story
+  scenes, and entering an overworld zone such as the Northern or Southern Plains is said to pick
+  sunny or overcast at random. If that is right and the port never shows overcast plains, that
+  would be a bug here (the random numbers, or how the choice is applied). To check: enter the
+  plains from the village a number of times and note the sky, or find the choice in the code.
+- CLOSED by the user the same day ("i was wrong it's intended"): "looks like a graphical bug on the bird's shadow" (the user,
+  playing at 3840x2160, about 185 fps; the two white birds on the bird bath in the mansion's garden).
+  Taken at the user's request: `frame_f57459.nfrm` and the recording `seq_f58042.nseq` (10 s, 1849
+  frames, 744 MB) in recomp\captures. What the bug looks like was not said. Seen in a replay of the
+  frame (1280x720, and zoomed 3x on the birds): the near bird has no visible shadow on the bath's top,
+  and a soft pink-violet patch on its breast; whether either is the bug, or the bird's own texture,
+  is not known. Nothing in the shadow passes was looked at yet. Replay zoom at 2.5x around 0.62,0.78
+  gave a black picture with only the HUD (not looked into).
 - Fixed (confirmed by the user): village fog with the Game 2 save. The camera-attached mist
   emitter (effect 0x220, ~330 faint sprites) is normally drawn straight into the scene; in some
   states the game draws it into a half-resolution layer (EDRAM 0x2D0, 640x360) and composites it.

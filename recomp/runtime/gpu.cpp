@@ -2615,6 +2615,26 @@ GUEST_IMPORT(ExGetXConfigSetting)
     else if (category == 3 && setting == 0x09) value = 1;           // language: English
     else if (category == 3 && setting == 0x0B) value = 0x40;        // retail flags
     else if (category == 2 && setting == 0x02) value = 0x00001000;  // AV region: NTSC-M
+    // The console's time zone, which the game's runtime library reads to turn the clock into local
+    // time (its GetTimeZoneInformation, sub_82569D70: settings 1-7 and 0xC, and all must answer).
+    // Setting 1 is the bias in minutes; it is given as the PC's bias as it is now, daylight saving
+    // included, with no daylight dates of its own (2-7 and 0xC zero), so the library adds nothing.
+    // Without it the game's local time was UTC and the dates on the saves were off by the zone.
+    // The garden is left on UTC: it stores the date of planting (sub_821845B8) and goes by the
+    // hours since, so a change of clock under it would set crops planted before back or ahead by
+    // the zone's offset. NIER_UTC_CLOCK=1: UTC for everything, as before.
+    else if (category == 3 && setting == 0x01)
+    {
+        static const bool utc = GetEnvironmentVariableA("NIER_UTC_CLOCK", nullptr, 0) > 0;
+        TIME_ZONE_INFORMATION zone{};
+        const DWORD kind = GetTimeZoneInformation(&zone);
+        const bool garden = GuestCallChain(8).find("821845B8") != std::string::npos;
+        value = utc || garden || kind == TIME_ZONE_ID_INVALID ? 0 :
+            uint32_t(zone.Bias + (kind == TIME_ZONE_ID_DAYLIGHT ? zone.DaylightBias : kind == TIME_ZONE_ID_STANDARD ? zone.StandardBias : 0));
+        static std::atomic<int> logged[2];
+        if (logged[garden]++ < 1) Log("[xconfig] time zone bias %d minutes%s\n", int(value), garden ? " for the garden's clock (kept on UTC)" : "");
+    }
+    else if (category == 3 && ((setting >= 0x02 && setting <= 0x07) || setting == 0x0C)) value = 0;
     else if (category == 3 && setting == 0x0E)                      // country: one byte, United States
     {
         if (buffer && size >= 1) W8(buffer, 103);
