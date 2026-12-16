@@ -371,6 +371,7 @@ static bool ApplyMouseCamera(PadState& pad)
     const int sensitivity = Settings().mouseSensitivity;
     if (sensitivity <= 0 || gCapture.load() || InputPointerMode()) return false;
     std::lock_guard lock(mutex);
+    if (MouseCameraDirect()) { stickX = stickY = 0; return MouseCameraSteering(); }   // the follow camera is taking the mouse itself (mousecam.cpp)
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     if (!frequency.QuadPart) { QueryPerformanceFrequency(&frequency); last = now; }

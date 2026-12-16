@@ -65,6 +65,11 @@ void PresenterSetFullscreen(bool on);   // present.cpp; safe from any thread
 void PresenterSetWindowSize(int width, int height);   // the window's inside, when it is a window (0, 0: left as it is); safe from any thread
 void PresenterTakeMouseMotion(int& dx, int& dy);   // mouse movement since the last call, in device counts
 
+// Direct mouse camera (mousecam.cpp): the mouse turns the follow camera by an angle per count.
+void MouseCameraInstallHooks();   // replaces indirect-call table entries (the follow camera's update)
+bool MouseCameraDirect();         // the camera is taking the mouse itself: it is not given to the game as the right stick too
+bool MouseCameraSteering();       // ... and the mouse has just moved
+
 // Menu pointer (present.cpp): the cursor in the game's 1280x720 screen space and what the mouse did
 // since the last call. False when the window isn't focused (or the pointer is outside the picture).
 struct MenuMouse { float x = 0, y = 0; bool moved = false; int leftClicks = 0, rightClicks = 0, wheel = 0; };

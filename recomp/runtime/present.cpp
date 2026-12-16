@@ -360,10 +360,26 @@ bool PresenterTakeMenuMouse(MenuMouse& mouse)
     return mouse.x >= 0 && mouse.x < 1280 && mouse.y >= 0 && mouse.y < 720;
 }
 
+// NIER_FAKE_MOUSE_MOVE=<frame>,<frames>,<x>,<y> stands in for a moving mouse in test runs (whose
+// window is never focused, so the real mouse is not read): x and y counts for each of those frames,
+// so the whole movement is frames times that at any frame rate.
 void PresenterTakeMouseMotion(int& dx, int& dy)
 {
     dx = gMouseX.exchange(0);
     dy = gMouseY.exchange(0);
+    static const struct Fake { uint64_t frame = ~0ull, frames = 0; int x = 0, y = 0; } fake = [] {
+        Fake f; char value[64];
+        if (GetEnvironmentVariableA("NIER_FAKE_MOUSE_MOVE", value, sizeof(value))) sscanf(value, "%llu,%llu,%d,%d", &f.frame, &f.frames, &f.x, &f.y);
+        return f;
+    }();
+    if (fake.frames)
+    {
+        static std::atomic<uint64_t> given{ 0 };   // frames of the movement already handed out
+        const uint64_t frame = GpuFrameCount();
+        const uint64_t due = frame < fake.frame ? 0 : (std::min)(frame - fake.frame + 1, fake.frames);
+        const uint64_t before = given.exchange(due);
+        if (due > before) { dx += int(due - before) * fake.x; dy += int(due - before) * fake.y; }
+    }
 }
 
 bool PresenterHasFocus() { return gWindow && GetForegroundWindow() == gWindow; }

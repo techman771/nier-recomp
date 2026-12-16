@@ -2202,6 +2202,90 @@ Goal: turn the camera by the mouse delta instead of emulating the right stick. F
   NIER_LOG_PAD=1.
 Next: follow sub_8210A3B0 (it calls 0x8258DB38 / DB90 / DBA8 with floats) to where the processed
 right stick is stored, watch reads of that, and find the yaw / pitch update in the camera code.
+(Done on 14 December 2026: the next section.)
+
+### Direct mouse camera, raw input (14 December 2026)
+
+The user: "look into true mouse support for the game's camera and include raw mouse input".
+
+What the mouse did until now, measured. Raw input was already there (WM_INPUT, present.cpp), but
+input.cpp turned the counts into right-stick deflection by their speed (full tilt at 2400 counts a
+second at sensitivity 5, starting from 9000 of 32767 "above the dead zone"). The game's own dead
+zone is larger than that start, and its camera ignores a stick that is only slightly off centre,
+so in test runs (the same save, the Aerie's entrance, 60 fps unless said):
+- 600 counts over one second (a slow, steady turn): the camera did not move at all (the game saw a
+  stick of 0.10). The same movement at 120 fps: 0.8 degrees.
+- 3000 counts in a tenth of a second (a flick): 10.7 degrees, the stick's top speed (0.031 rad a
+  frame, 107 degrees a second) for the six frames it lasted.
+So slow movement was lost, fast movement was capped, and the result changed with the frame rate.
+
+Where the camera's angles are (found by watching reads of the stick, `NIER_WATCH_READ=85F4FD18,8,4950`
+with the stick held, then read in the recompiled code):
+- The pad: sub_8258CE90 turns the raw sticks into floats with the dead zone taken out, in the
+  pad's record at +104 / +108 (left) and +112 / +116 (right); the record of the pad in use is at
+  0x85F4FCA8. sub_8258CA90 / sub_8258CAA8 return the right stick's two floats.
+- The camera reads them through sub_8219FB30 (horizontal) and sub_8219FC18 (vertical), r3 the
+  camera: 0 when the camera's byte +296 is set, when bit 0x400 is set in any of the four state
+  words at 0x84C01E80 + 0x120C4.., or when the byte at 0x827CD42C + 38 is clear; reversed by the
+  Game Settings' two camera options (bytes +55 and +56 of 0x826DDC00).
+- The follow camera (class vtable 0x82019AE8; the object was at 0x84859D30) holds yaw at +424
+  and pitch at +452, floats in radians (+420 and +448 are the ones the view matrix at +16 is built
+  from, by sub_821A21E0; they followed at once in every run). That is why scanning the globals for
+  angles found nothing: they are in a heap object, and the manager at 0x826B40A0 holds only results.
+- Its update, sub_821A4F10 (r3 camera, f1 time step; the first entry of the vtable, called from
+  sub_821A7D00), adds the stick: yaw = wrap(yaw - x * speed * step * k) with the speeds at
+  0x826DDC00 + 36 / + 40, then limits the pitch (measured: -0.785 to 1.477 rad). It does so only
+  when sub_8219FDF0 (the camera is the one shown) and sub_8219FE98 (it has settled in) say yes and
+  the camera "is being steered": the vtable's entry at +64, sub_821A0B80, which is "the stick is
+  off centre" (sub_821A0890) unless the game is turning the camera itself (bytes +720 / +721) or
+  the area's rules say otherwise (sub_821A5C90, a record whose word +4 is non-zero where the
+  stick only nudges a fixed view, sub_821A1850). While it is not being steered, the same update
+  may turn the camera to follow the hero.
+- Other camera updates read the stick too (sub_821A3CE8, 821AA970, 821ABAE8, 821ABF80), and so
+  does some of the hero's code (sub_8221C3B0, 82235A80, 822368A0, 82237668). Not looked into.
+
+What was changed (the runtime only; the recompiled code and nier_game.dll are as they were):
+- `recomp/runtime/mousecam.cpp` (new). The update and the steering question are both reached
+  through the indirect call table, so their entries are replaced (as gpu.cpp does for the flip).
+  Before each update, under the stick's own conditions except "off centre", the counts since the
+  last update are added to the two angles: 0.0002 rad a count times Mouse Sensitivity (5: 0.001
+  rad, 0.057 degrees, a full turn in about 6300 counts), the same on both axes, the same
+  directions as before, reversed by the game's two camera options as the stick is. The game's
+  update then limits the pitch as always. The steering question answers yes for 0.2 s after the
+  mouse last moved, so the game treats a moving mouse as a held stick.
+- Where that camera is not the one updating, or its conditions are not met (the pause menu, other
+  camera kinds, fixed-view areas), the mouse is still given to the game as the right stick, as
+  before: input.cpp's ApplyMouseCamera stands aside only while the camera took the mouse within
+  the last 0.1 s. `NIER_MOUSE_STICK=1` gives the old behaviour everywhere.
+- Test switches: `NIER_FAKE_MOUSE_MOVE=<frame>,<frames>,<x>,<y>` (present.cpp: counts per frame,
+  for runs whose window never has the focus) and `NIER_LOG_CAMERA=<first>,<last>` (the angles at
+  each update). Mouse Sensitivity keeps its row, range and meaning (0 off).
+
+Tested, all in background runs with made-up mouse counts (`recomp\loadsave_args.txt`, `-SaveSlot
+1`, gameplay from about frame 4800; at 120 fps, `NIER_FRAME_RATE=3 NIER_VSYNC=0` with the route's
+frame numbers doubled), reading the angles from the log:
+- 600 counts across in one second: -0.60000 rad at 60 fps, -0.60002 rad at 120 fps.
+- 3000 counts in 6 frames: -3.00001 rad (172 degrees).
+- 180 counts away: pitch -0.18000 rad, and the picture looks up (frames 4995 and 5075 compared);
+  mouse right turns the view right.
+- 3000 counts away, and towards: the pitch stops at -0.78540 and 1.47655, the game's limits.
+- Walking for five seconds with 1 count a frame: -0.29998 rad for 300 counts, and the steering
+  question was answered for the mouse 311 times.
+- In the pause menu the update does not run, so nothing is added there.
+Not tested: a real mouse in a focused window (test runs must stay unfocused, so every count above
+was made up; raw input itself is the code that was already there). How it feels, and whether
+0.001 rad a count suits. The camera following the hero: it never turned by itself in this spot,
+with or without the mouse, so holding it off while the mouse moves is unproven. Rates above 120
+fps, the other camera kinds, and the two places the stick's handling differs from this:
+the update scales the stick down in a case that was read but not worked out (fields +480..+532,
+perhaps a limit set by the surroundings), which the mouse now passes by, and the hero's own code
+that asks whether the stick is off centre does not see the mouse.
+Afterwards the user played with a real mouse (reported 15 December 2026): "mouse controls work great!".
+They play above 120 fps and it "feels natural" there too. That settles the real mouse, the feel at
+their sensitivity and the high frame rates; the other points above were not reported on, so they
+stay open.
+Read in the code, not run: everything above about the conditions and the other camera updates.
+Run: the watch, the angles, the vtable, and the measurements.
 
 ### Downloadable content
 

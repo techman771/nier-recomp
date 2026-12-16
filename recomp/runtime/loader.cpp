@@ -4,6 +4,7 @@
 #include <image.h>
 #include <xex.h>
 #include "guest.h"
+#include "settings.h"
 
 std::string g_gameDir;
 
@@ -121,6 +122,7 @@ uint32_t LoadGame(const std::string& gameDir)
     Log("mapped %zu functions, entry 0x%08zX\n", mapped, image.entry_point);
     GpuInstallHooks();
     XamInstallHooks();
+    MouseCameraInstallHooks();
     // NIER_POKE32=<address>=<value>,... (experiments): overwrites 32-bit words of the loaded image.
     if (char pokes[256]; GetEnvironmentVariableA("NIER_POKE32", pokes, sizeof(pokes)))
         for (char* item = strtok(pokes, ","); item; item = strtok(nullptr, ","))
