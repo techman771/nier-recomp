@@ -19,6 +19,11 @@ void FrameSequenceStart(const std::string& path, double seconds, const std::func
 bool FrameSequenceActive();
 void FrameSequenceAdd(const RendererFrame& frame);
 
+// After a capture is saved: deletes the oldest ones above NIER_CAPTURE_MAX_GB (default 10, 0 = no
+// limit), except those named in keep.txt in that folder (capturelimit.cpp). `path` is the new capture.
+void CaptureTrimLater(const std::string& path);
+int CaptureTrim(const std::string& folder, double maxBytes, const std::string& justSaved);   // how many went
+
 // NIER_REPLAY_FRAME=<file>: renders that capture or recording instead of running the game; never returns then.
 // Call once the presenter has been started.
 void FrameReplayRunIfRequested();

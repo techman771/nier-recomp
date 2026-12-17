@@ -2287,6 +2287,20 @@ stay open.
 Read in the code, not run: everything above about the conditions and the other camera updates.
 Run: the watch, the angles, the vtable, and the measurements.
 
+### Captures folder: size limit (16 December 2026)
+
+The folder had grown to 46 GB. With the user's yes, 74 of the 97 captures were deleted (28 GB); 23 stay
+(17.9 GB). Captures named in older sections may therefore be gone. `recomp/captures/keep.txt` protects
+the nine of the motion vector playtest (seq_f49124 ... seq_f144408, frame_f14596), a ready test set for
+upscaling and frame generation. `captures/cleanup_list.txt` lists what is left.
+New in the runtime (capturelimit.cpp): after an F12 or F9 capture is saved, the newest are
+kept up to 10 GB (`NIER_CAPTURE_MAX_GB`, 0 = no limit) and older ones deleted with their .txt, .log, .png
+and _frames. Names in keep.txt are never deleted and don't count; nor is the capture just saved.
+The unprotected captures are at 9.9 GB now, so the next recording made with a build that has this
+deletes the oldest of them (seq_f12297 first). Tested on a folder of dummy files and in
+the game (title menu, all the user's captures protected for the test): a new F12 capture deleted the
+older test files and nothing else. A frame captured during a movie saves only its log, no .nfrm (as before).
+
 ### Downloadable content
 
 The user's DLC ("15 Nightmares", "Extra outfit and battle quest pack": `media/DLC01.cpk` plus

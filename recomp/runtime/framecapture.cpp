@@ -424,6 +424,7 @@ namespace
             r->shaders.size(), r->textures.size(), r->blocks.size(), size / 1048576.0);
         gRecordingActive = false;
         gRecording = nullptr;
+        CaptureTrimLater(r->path);
         delete r;
     }
 }

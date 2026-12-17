@@ -478,6 +478,7 @@ namespace
             CreateDirectoryA("../captures", nullptr);
             snprintf(path, sizeof(path), "../captures/frame_f%llu.nfrm", frame - 1);
             FrameCaptureSave(output, path, ShaderWords);
+            if (!FrameSequenceActive()) CaptureTrimLater(path);   // a recording under way trims when it ends
             gSaveCommandsAt = ~0ull;
         }
         gFrameCommands = RendererTakeCommandList();   // an earlier frame's list, emptied: memory already in use
